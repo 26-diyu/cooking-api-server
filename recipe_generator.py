@@ -22,9 +22,9 @@ class RecipeGenerator:
         if messages[-1].mtype == 'text':
             video_url = self.extract_video_url(messages[-1].content.text)
         if video_url is None:
-            new_message = MessageItem(mtype='text', content="No valid YouTube URL found")
+            new_message = TextMessage(frm="ai", content=TextContent(text="No valid YouTube URL found"))
             response_messages.append(new_message)
-            self.relational_database.insert_recipe(username, response_messages)
+            self.relational_database.add_recipe_conversation(username, response_messages)
             recipe_conversation = RecipeConversation(id=recipe_conversation_id, messages=response_messages)
             return recipe_conversation
         video_id = video_url.split("v=")[-1]
@@ -45,9 +45,9 @@ class RecipeGenerator:
         recipe_message = RecipeMessage(frm="ai", content=recipe_content)
         print("recipe_message:", recipe_message)
         response_messages.append(recipe_message)
-        ingredient_prompt_message = TextMessage(frm="ai",
-                                                content=TextContent(text="Would you like to list the ingredients for the recipe ?"))
-        response_messages.append(ingredient_prompt_message)
+        improve_recipe_prompt_message = TextMessage(frm="ai",
+                                                content=TextContent(text="Would you like to improve the recipe?"))
+        response_messages.append(improve_recipe_prompt_message)
         print("response_payload:", response_messages)
         recipe_conversation_id = self.relational_database.add_recipe_conversation(username, recipe_conversation_id, response_messages)
         print("recipe_conversation_id:", recipe_conversation_id)

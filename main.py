@@ -22,6 +22,7 @@ from intent_classifier import HybridIntentClassifier, IntentEnum
 from relational_database import RelationalDatabase, RecipeConversation
 from user_session import UserSession
 from recipe_generator import RecipeGenerator
+from recipe_improver import RecipeImprover
 
 app = FastAPI(title="Guest Session API")
 
@@ -57,7 +58,7 @@ def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie(
             message="Guest session already exists")
     session_id = str(uuid.uuid4())
     #username = f"guest{session_id[:8]}"
-    username = "guest123455"
+    username = "guest123456"
     response.set_cookie(
         key="session_id",
         value=session_id,
@@ -182,6 +183,9 @@ def update_recipe_conversation(recipe_conversation_id: int, request_payload: Mes
     if result.intent == IntentEnum.GENERATE_RECIPE:
         recipe_generator = RecipeGenerator()
         recipe_conversation = recipe_generator.generate_recipe(cookies.username, recipe_conversation_id, messages)
+    elif result.intent == IntentEnum.IMPROVE_RECIPE:
+        recipe_improver = RecipeImprover()
+        recipe_conversation = recipe_improver.improve_recipe(cookies.username, recipe_conversation_id, recipe_conversation_messages)
     elif result.intent == IntentEnum.EXTRACT_INGREDIENTS:
         ingredient_extractor = IngredientExtractor()
         recipe_conversation = ingredient_extractor.extract_ingredients(cookies.username, recipe_conversation_id, recipe_conversation_messages)
@@ -230,7 +234,7 @@ async def get_jpg_image(filepath: str):
     )
 
 # Maximum allowed concurrent image generations per request (or app-wide)
-MAX_CONCURRENCY = 4
+MAX_CONCURRENCY = 1
 MAX_RETRIES = 20
 # Global limit across the entire FastAPI app
 GLOBAL_SEMAPHORE = asyncio.Semaphore(MAX_CONCURRENCY)
@@ -241,6 +245,7 @@ def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
     Synchronous blocking function containing yt_dlp and OpenCV code.
     Runs inside a thread pool to avoid blocking the asyncio event loop.
     """
+    """
     # Force FFmpeg options before opening stream
     os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = (
         "timeout;5000000|"  # 5 second timeout (in microseconds)
@@ -250,10 +255,11 @@ def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
     # Enable FFmpeg verbose debugging output in console
     os.environ["OPENCV_LOG_LEVEL"] = "VERBOSE"
     os.environ["OPENCV_FFMPEG_LOGLEVEL"] = "32"  # 8 = AV_LOG_FATAL / AV_LOG_ERROR
-
+    """
     video_id = image_path.split("/")[1]
     output_dir = f'data/{video_id}/key-frames'
     filename = f"{output_dir}/frame_at_{timestamp}s.jpg"
+    import os
     if os.path.exists(filename):
         print("File already exists. Skipping extraction:", filename)
         return True
@@ -265,18 +271,30 @@ def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
         'no_warnings': True
     }
     video_url = f"https://www.youtube.com/watch?v={video_id}"
-    print("Completed fetching video stream URL")
     cap = None
     for retry in range(1, MAX_RETRIES+1):
         print("retry:", retry)
-        print("Fetching video stream URL for video_url:", video_url)
-
+        print("Opening video stream for video_url:", video_url)
+        stream_url = None
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(video_url, download=False)
-            stream_url = info['url']
-            # print("stream_url:", stream_url)
+            stream_url = info.get('url')
+            print("stream_url:", stream_url)
+            http_headers = info.get('http_headers', {})
+
+        if not stream_url:
+            print("Failed to extract stream URL.")
+            continue
+        # Format HTTP headers so FFmpeg/OpenCV can pass them
+        header_str = "".join([f"{k}: {v}\r\n" for k, v in http_headers.items()])
+        print("header_str:", header_str)
+        # Using setExceptionMode or direct open with ffmpeg options
+        # Supply headers to FFmpeg input options
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = f"headers|{header_str}"
+
         cap = cv2.VideoCapture(stream_url, cv2.CAP_FFMPEG)
         if cap.isOpened():
+            print("Successfully opened video stream!")
             break
         # Always release failed objects before retrying to free memory/sockets
         if cap is not None:

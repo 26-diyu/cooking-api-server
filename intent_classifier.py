@@ -12,6 +12,7 @@ from langchain_core.prompts import ChatPromptTemplate
 # -------------------------------------------------------------------
 class IntentEnum(str, Enum):
     GENERATE_RECIPE = "generate_recipe"
+    IMPROVE_RECIPE = "improve_recipe"
     EXTRACT_INGREDIENTS = "extract_ingredients"
     UNKNOWN = "unknown"
 
@@ -58,6 +59,12 @@ class HybridIntentClassifier:
                 "Hi! Send me a YouTube cooking video link to generate step by step recipe. Youtube video https://www.youtube.com/watch?v=TwrsUrYiRsA",
                 "Hi! Send me a YouTube cooking video link to generate step by step recipe. video https://www.youtube.com/watch?v=TwrsUrYiRsA",
                 "Hi! Send me a YouTube cooking video link to generate step by step recipe. video url https://www.youtube.com/watch?v=TwrsUrYiRsA"
+            ],
+            IntentEnum.IMPROVE_RECIPE: [
+                "Would you like to improve the recipe? Yes please",
+                "Would you like to improve the recipe? Yes, please improve the recipe",
+                "Would you like to improve the recipe? Yes, could you please improve the recipe ?",
+                "Would you like to improve the recipe? Yes, I would like to improve the recipe ",
             ],
             IntentEnum.EXTRACT_INGREDIENTS: [
                 "Would you like to list the ingredients for the recipe? Yes please",
@@ -118,6 +125,7 @@ class HybridIntentClassifier:
                 "You are an expert NLP classifier for a cooking application.\n"
                 "Determine if the user request belongs to 'generate_recipe' or 'extract_ingredients'.\n\n"
                 "- generate_recipe: User wants step-by-step instructions or cooking methods.\n"
+                "- improve_recipe: User wants to improve the generated recipe.\n"
                 "- extract_ingredients: User only wants the list of components, shopping list, or items needed.\n"
                 "- unknown: Use this if the query is totally unrelated to cooking or recipes."
             ),
