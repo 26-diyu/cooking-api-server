@@ -1,9 +1,8 @@
+import requests
 from enum import Enum
 
-from data_model import MessageItem, RecipeContent, TextMessage, TextContent, RecipeMessage
+from data_model import RecipeContent, TextMessage, TextContent, RecipeMessage
 from relational_database import RecipeConversation, RelationalDatabase
-
-from cooking.ml.cooking_image_classifier import CookingImageClassifier
 
 class ImageTypeEnum(str, Enum):
     CLOSE_UP = "close_up"
@@ -12,14 +11,40 @@ class ImageTypeEnum(str, Enum):
 class RecipeImprover:
     def __init__(self):
         self.relational_database = RelationalDatabase.get_instance()
-        self.cooking_image_classifier = CookingImageClassifier()
+        self.api_url = "http://127.0.0.1:8028/api/classify-image"
 
     def classify_image(self, image_path):
-        prediction_class = self.cooking_image_classifier.classify(image_path)
-        if prediction_class == 0:
-            return ImageTypeEnum.CLOSE_UP
-        else:
-            return ImageTypeEnum.FAR_OFF
+        payload = {"image_path": image_path}
+        headers = {"Content-Type": "application/json"}
+
+        try:
+            response = requests.post(
+                self.api_url, json=payload, headers=headers, timeout=10
+            )
+
+            # Explicit handling for 400 Bad Request
+            if response.status_code == 400:
+                print(f"[Error 400] Bad Request: {response.text}")
+                return ImageTypeEnum.CLOSE_UP
+
+            # Raise an exception for other HTTP errors (4xx, 5xx)
+            response.raise_for_status()
+            response_json = response.json()
+            if response_json["image_class"] == "close_up":
+                return ImageTypeEnum.CLOSE_UP
+            else:
+                return ImageTypeEnum.FAR_OFF
+        except requests.exceptions.HTTPError as http_err:
+            print(
+                f"[HTTP Error] Status Code {response.status_code}: {http_err}"
+            )
+        except requests.exceptions.ConnectionError:
+            print("[Error] Failed to connect to the server. Is it running?")
+        except requests.exceptions.Timeout:
+            print("[Error] Request timed out.")
+        except requests.exceptions.RequestException as err:
+            print(f"[Error] An unexpected error occurred: {err}")
+        return ImageTypeEnum.CLOSE_UP
 
     def improve_recipe(self, username, recipe_conversation_id, messages) -> RecipeConversation:
         response_messages = []

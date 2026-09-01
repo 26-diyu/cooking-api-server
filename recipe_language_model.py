@@ -11,9 +11,10 @@ from langchain_core.output_parsers import JsonOutputParser
 from relational_database import RelationalDatabase
 
 class RecipeLLM:
-    def __init__(self):
+    def __init__(self, base_path=None):
         self.llm = ChatOllama(model="llama3.2", temperature=0, keep_alive="30m")
         self.relational_database = RelationalDatabase.get_instance()
+        self.base_path = base_path
 
     def get_video_description(self, video_url) -> str:
         if video_url is None or video_url == "":
@@ -21,7 +22,8 @@ class RecipeLLM:
         ydl_opts = {
             'format': 'bestvideo[ext=mp4]/best[ext=mp4]/best',
             'quiet': True,
-            'no_warnings': True
+            'no_warnings': True,
+            'outtmpl': '%(title)s.%(ext)s',
         }
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(video_url, download=False)
@@ -90,7 +92,7 @@ class RecipeLLM:
                     timestamps.append(seconds)
                     print(f"seconds: {seconds}, step_description: {step_description}")
                     image_path = f"{output_dir}/frame_at_{seconds}s.jpg"
-                    if os.path.exists(image_path):
+                    if os.path.exists(f"{self.base_path}/{image_path}"):
                         image_status = "extracted"
                     else:
                         image_status = "extracting"
@@ -103,7 +105,9 @@ class RecipeLLM:
 
     def generate_title(self, video_url) -> str:
         print("Generating title ...")
-        video_description = self.get_video_description(video_url)
+        #TO-DO till the time, fix to Sign in to confirm you’re not a bot
+        #video_description = self.get_video_description(video_url)
+        video_description = None
         if video_description and video_description != "" and len(video_description) > 100:
             text = video_description
         else:
@@ -143,7 +147,8 @@ class RecipeLLM:
             return ""
 
     def extract_ingredients(self, video_url) -> list:
-        video_description = self.get_video_description(video_url)
+        #video_description = self.get_video_description(video_url)
+        video_description = None
         if video_description and video_description.lower().find("ingredient") != -1:
             text = video_description
         else:

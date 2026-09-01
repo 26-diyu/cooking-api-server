@@ -4,10 +4,10 @@ from youtube_util import YouTubeUtil
 from recipe_language_model import RecipeLLM
 
 class RecipeGenerator:
-    def __init__(self):
+    def __init__(self, base_path):
         self.relational_database = RelationalDatabase.get_instance()
         self.youtube_util = YouTubeUtil()
-        self.recipe_llm = RecipeLLM()
+        self.recipe_llm = RecipeLLM(base_path=base_path)
 
     def extract_video_url(self, text):
         words = text.split()

@@ -24,7 +24,7 @@ from user_session import UserSession
 from recipe_generator import RecipeGenerator
 from recipe_improver import RecipeImprover
 
-app = FastAPI(title="Guest Session API")
+app = FastAPI(title="Cooking Recipe API")
 
 app.add_middleware(
     CORSMiddleware,
@@ -35,6 +35,9 @@ app.add_middleware(
 )
 relational_database = RelationalDatabase.get_instance()
 hybrid_intent_classifier = HybridIntentClassifier()
+
+BASE_PATH = "C:/Users/Gautam Solanki/Desktop/projects/cooking-shared"
+IMAGE_DIRECTORY = Path(BASE_PATH + "/data").resolve()
 
 class Cookies(BaseModel):
     username: str | None = None
@@ -181,7 +184,7 @@ def update_recipe_conversation(recipe_conversation_id: int, request_payload: Mes
     result = hybrid_intent_classifier.classify(last_text_messages)
     print("intent classification result:", result)
     if result.intent == IntentEnum.GENERATE_RECIPE:
-        recipe_generator = RecipeGenerator()
+        recipe_generator = RecipeGenerator(base_path=BASE_PATH)
         recipe_conversation = recipe_generator.generate_recipe(cookies.username, recipe_conversation_id, messages)
     elif result.intent == IntentEnum.IMPROVE_RECIPE:
         recipe_improver = RecipeImprover()
@@ -193,8 +196,6 @@ def update_recipe_conversation(recipe_conversation_id: int, request_payload: Mes
         generic_response_generator = GenericResponseGenerator()
         recipe_conversation = generic_response_generator.generate_response(cookies.username, recipe_conversation_id, messages)
     return recipe_conversation
-
-IMAGE_DIRECTORY = Path("./data").resolve()
 
 @app.get("/api/recipe-image/data/{filepath:path}", response_class=FileResponse)
 async def get_jpg_image(filepath: str):
@@ -245,19 +246,8 @@ def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
     Synchronous blocking function containing yt_dlp and OpenCV code.
     Runs inside a thread pool to avoid blocking the asyncio event loop.
     """
-    """
-    # Force FFmpeg options before opening stream
-    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = (
-        "timeout;5000000|"  # 5 second timeout (in microseconds)
-        "rtsp_transport;tcp|"  # Use TCP instead of UDP to prevent packet loss
-        "max_delay;5000000"
-    )
-    # Enable FFmpeg verbose debugging output in console
-    os.environ["OPENCV_LOG_LEVEL"] = "VERBOSE"
-    os.environ["OPENCV_FFMPEG_LOGLEVEL"] = "32"  # 8 = AV_LOG_FATAL / AV_LOG_ERROR
-    """
     video_id = image_path.split("/")[1]
-    output_dir = f'data/{video_id}/key-frames'
+    output_dir = f'{BASE_PATH}/data/{video_id}/key-frames'
     filename = f"{output_dir}/frame_at_{timestamp}s.jpg"
     import os
     if os.path.exists(filename):
@@ -271,7 +261,6 @@ def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
         'no_warnings': True
     }
     video_url = f"https://www.youtube.com/watch?v={video_id}"
-    cap = None
     for retry in range(1, MAX_RETRIES+1):
         print("retry:", retry)
         print("Opening video stream for video_url:", video_url)
@@ -279,49 +268,39 @@ def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(video_url, download=False)
             stream_url = info.get('url')
-            print("stream_url:", stream_url)
-            http_headers = info.get('http_headers', {})
 
-        if not stream_url:
-            print("Failed to extract stream URL.")
+        if stream_url is None:
+            print("Failed to open video stream.")
             continue
-        # Format HTTP headers so FFmpeg/OpenCV can pass them
-        header_str = "".join([f"{k}: {v}\r\n" for k, v in http_headers.items()])
-        print("header_str:", header_str)
-        # Using setExceptionMode or direct open with ffmpeg options
-        # Supply headers to FFmpeg input options
-        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = f"headers|{header_str}"
 
         cap = cv2.VideoCapture(stream_url, cv2.CAP_FFMPEG)
         if cap.isOpened():
             print("Successfully opened video stream!")
-            break
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            print(f"Connected to stream. Video FPS: {fps}")
+            print(f"timestamp {timestamp}")
+            frame_number = int(timestamp * fps)
+            print(f"Frame number: {frame_number}")
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            print(f"Total frames: {total_frames}")
+
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
+            success, frame = cap.read()
+            if success:
+                cv2.imwrite(filename, frame)
+                print(f"Successfully saved: {filename}")
+                cap.release()
+                return True
+            else:
+                print(f"Failed to save frame_number {frame_number} for file {filename}.")
         # Always release failed objects before retrying to free memory/sockets
         if cap is not None:
             cap.release()
         # Synchronous sleep inside thread
         time.sleep(random.uniform(0.3, 1.0))
 
-    if not cap or not cap.isOpened():
-        print("Error: Could not open video stream.")
-        return False
-
-    fps = cap.get(cv2.CAP_PROP_FPS)
-    print(f"Connected to stream. Video FPS: {fps}")
-    frame_number = int(timestamp * fps)
-
-    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
-    success, frame = cap.read()
-
-    if success:
-        cv2.imwrite(filename, frame)
-        print(f"Successfully saved: {filename}")
-    else:
-        print(f"Failed to extract frame at {timestamp} seconds (Frame index: {frame_number}).")
-
-    cap.release()
-    print("Finished downloading an image.")
-    return success
+    print(f"Failed to extract frame at {timestamp} seconds.")
+    return False
 
 async def generate_single_image(
         timestamp: float,
@@ -379,7 +358,7 @@ async def stream_batch(recipe_conversation_id: int, message_id: str, cookies: An
         if timestamp_image_paths and len(timestamp_image_paths) > 0:
             (_timestamp, image_path) = timestamp_image_paths[0]
             video_id = image_path.split("/")[1]
-            output_dir = f'data/{video_id}/key-frames'
+            output_dir = f'{BASE_PATH}/data/{video_id}/key-frames'
             if not os.path.exists(output_dir):
                 os.makedirs(output_dir, exist_ok=True)
         # 1. Spawn all background tasks with the shared semaphore
