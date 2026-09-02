@@ -61,7 +61,7 @@ def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie(
             message="Guest session already exists")
     session_id = str(uuid.uuid4())
     #username = f"guest{session_id[:8]}"
-    username = "guest123456"
+    username = "guest123457"
     response.set_cookie(
         key="session_id",
         value=session_id,
@@ -236,10 +236,83 @@ async def get_jpg_image(filepath: str):
 
 # Maximum allowed concurrent image generations per request (or app-wide)
 MAX_CONCURRENCY = 1
-MAX_RETRIES = 20
+MAX_RETRIES = 5
 # Global limit across the entire FastAPI app
 GLOBAL_SEMAPHORE = asyncio.Semaphore(MAX_CONCURRENCY)
 
+def extract_frame_at_timestamp(youtube_url: str, target_seconds: float, output_image_path):
+    path_obj = Path(output_image_path)
+
+    # Extract components
+    output_dir = path_obj.parent
+    output_file_name = path_obj.name
+
+    print("output_dir:", output_dir)
+    print("output_file_name:", output_file_name)
+
+    # Define a small 2-second clip range around the target time to capture keyframes
+    start_time = max(0, target_seconds - 1)
+    end_time = target_seconds + 1
+
+    # Time string format for yt-dlp: "*HH:MM:SS-HH:MM:SS" or "*SS-SS"
+    section_str = f"*{start_time:.2f}-{end_time:.2f}"
+    temp_clip_path = f"{output_dir}/temp_clip_{target_seconds}.mp4"
+
+    # Configure yt-dlp to cut only the requested clip section via FFmpeg
+    ydl_opts = {
+        # 1. Switch InnerTube player clients to bypass web bot checks (iOS / Android)
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['ios', 'android'],
+            }
+        },
+
+        # 2. Enable multi-fragment downloading to bypass single-stream speed limits
+        'concurrent_fragment_downloads': 4,
+
+        'outtmpl': '%(title)s.%(ext)s',
+
+        'format': 'bestvideo[ext=mp4]/best[ext=mp4]',  # Single MP4 container for fast seeking
+        'download_ranges': yt_dlp.utils.download_range_func(None, [(start_time, end_time)]),
+        'force_keyframes_at_cuts': True,
+        'outtmpl': temp_clip_path,
+        'overwrites': True,
+        'quiet': True,
+    }
+
+    print(f"Downloading slice around {target_seconds}s...")
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.download([youtube_url])
+
+    # Open the downloaded clip locally in OpenCV
+    cap = cv2.VideoCapture(temp_clip_path)
+    if not cap.isOpened():
+        print("Failed to open downloaded video clip.")
+        return False
+
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+
+    # Calculate offset frame inside the 2-second clip
+    relative_target = target_seconds - start_time
+    target_frame_idx = int(relative_target * fps)
+
+    # Seek to the target frame index inside the local clip
+    cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame_idx)
+    success, frame = cap.read()
+
+    if success:
+        cv2.imwrite(output_image_path, frame)
+        print(f"Frame extracted successfully and saved to {output_image_path}")
+    else:
+        print("Failed to decode frame at calculated index.")
+
+    cap.release()
+
+    # Clean up the temporary file
+    if os.path.exists(temp_clip_path):
+        os.remove(temp_clip_path)
+
+    return success
 
 def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
     """
@@ -272,7 +345,7 @@ def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
         if stream_url is None:
             print("Failed to open video stream.")
             continue
-
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|timeout;5000000"
         cap = cv2.VideoCapture(stream_url, cv2.CAP_FFMPEG)
         if cap.isOpened():
             print("Successfully opened video stream!")
@@ -303,6 +376,7 @@ def _extract_frame_sync(timestamp: float, image_path: str) -> bool:
     return False
 
 async def generate_single_image(
+        video_url: str,
         timestamp: float,
         image_path: str,
         queue: asyncio.Queue,
@@ -325,7 +399,7 @@ async def generate_single_image(
         await asyncio.sleep(random.uniform(0.3, 1.0))
         # 2. Run the blocking yt-dlp & cv2 extraction in a background thread
         # This keeps the asyncio event loop unblocked!
-        success = await asyncio.to_thread(_extract_frame_sync, timestamp, image_path)
+        success = await asyncio.to_thread(extract_frame_at_timestamp, video_url, timestamp, f"{BASE_PATH}/{image_path}")
         if success:
             status = relational_database.update_image_status(image_path, "extracted")
             if status:
@@ -361,11 +435,15 @@ async def stream_batch(recipe_conversation_id: int, message_id: str, cookies: An
             output_dir = f'{BASE_PATH}/data/{video_id}/key-frames'
             if not os.path.exists(output_dir):
                 os.makedirs(output_dir, exist_ok=True)
-        # 1. Spawn all background tasks with the shared semaphore
-        tasks = [
-            asyncio.create_task(generate_single_image(timestamp, image_path, queue, GLOBAL_SEMAPHORE))
-            for (timestamp, image_path) in timestamp_image_paths
-        ]
+            video_url = f"https://www.youtube.com/watch?v={video_id}"
+            print("video_url:", video_url)
+            # 1. Spawn all background tasks with the shared semaphore
+            tasks = [
+                asyncio.create_task(generate_single_image(video_url, timestamp, image_path, queue, GLOBAL_SEMAPHORE))
+                for (timestamp, image_path) in timestamp_image_paths
+            ]
+        else:
+            tasks = []
 
         # 2. Drain queue while tasks execute
         pending_tasks = set(tasks)

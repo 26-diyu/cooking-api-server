@@ -20,10 +20,16 @@ class RecipeLLM:
         if video_url is None or video_url == "":
             return ""
         ydl_opts = {
+            'extractor_args': {
+                'youtube': {
+                    'player_client': ['ios', 'android'],
+                }
+            },
+            'concurrent_fragment_downloads': 4,
+            'outtmpl': '%(title)s.%(ext)s',
             'format': 'bestvideo[ext=mp4]/best[ext=mp4]/best',
             'quiet': True,
-            'no_warnings': True,
-            'outtmpl': '%(title)s.%(ext)s',
+            'no_warnings': True
         }
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(video_url, download=False)
@@ -105,9 +111,7 @@ class RecipeLLM:
 
     def generate_title(self, video_url) -> str:
         print("Generating title ...")
-        #TO-DO till the time, fix to Sign in to confirm you’re not a bot
-        #video_description = self.get_video_description(video_url)
-        video_description = None
+        video_description = self.get_video_description(video_url)
         if video_description and video_description != "" and len(video_description) > 100:
             text = video_description
         else:
@@ -147,8 +151,7 @@ class RecipeLLM:
             return ""
 
     def extract_ingredients(self, video_url) -> list:
-        #video_description = self.get_video_description(video_url)
-        video_description = None
+        video_description = self.get_video_description(video_url)
         if video_description and video_description.lower().find("ingredient") != -1:
             text = video_description
         else:
