@@ -43,9 +43,125 @@ class Cookies(BaseModel):
     username: str | None = None
     session_id: str | None = None
 
+class UserCredentials(BaseModel):
+    username: str | None = None
+    password: str | None = None
+
+class SessionResponse(BaseModel):
+    status: str
+    message: str
+
 class GuestSessionResponse(BaseModel):
     status: str
     message: str
+
+class CreateUserResponse(BaseModel):
+    status: str
+    message: str
+
+@app.post("/api/create-user", response_model=CreateUserResponse)
+def create_user(request_payload: UserCredentials) -> CreateUserResponse:
+    if request_payload is None or request_payload.username is None or request_payload.password is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bad Request")
+    if len(request_payload.username) < 3:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Username")
+    if len(request_payload.password) < 6:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Password")
+    try:
+        if relational_database.insert_user(request_payload.username, request_payload.password):
+            return CreateUserResponse(status="success", message="User created successfully")
+        else:
+            return CreateUserResponse(status="failure", message="Username already exists")
+    except Exception as e:
+        print("Exception while inserting user: ", e)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@app.get("/api/session", response_model=SessionResponse)
+def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
+    print("cookies:", cookies)
+    if (cookies is not None
+            and cookies.session_id is not None
+            and cookies.session_id != ""
+            and cookies.username is not None
+            and cookies.username != ""):
+        return SessionResponse(
+            status = "success",
+            message="Session already exists")
+    return SessionResponse(
+        status="success",
+        message="Session does not exist")
+
+@app.post("/api/delete-session", response_model=SessionResponse)
+def delete_session(response: Response, cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
+    user_session = UserSession()
+    print("cookies:", cookies)
+    if (cookies is None
+            or cookies.session_id is None
+            or cookies.session_id == ""
+            or cookies.username is None
+            or cookies.username == "" or not user_session.is_valid(cookies.username, cookies.session_id)):
+        return SessionResponse(
+            status = "success",
+            message="No valid session exists")
+    try:
+        if relational_database.update_session(cookies.username, cookies.session_id, active=False):
+            response.delete_cookie(key="session_id")
+            response.delete_cookie(key="username")
+            return SessionResponse(
+                status="success",
+                message="Session deleted successfully")
+        else:
+            return SessionResponse(status="failure", message="Failed to delete session")
+    except Exception as e:
+        print("Exception while deleting session: ", e)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@app.post("/api/create-session", response_model=SessionResponse)
+def create_session(response: Response, request_payload: UserCredentials, cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
+    user_session = UserSession()
+    print("cookies:", cookies)
+    if (cookies is not None
+            and cookies.session_id is not None
+            and cookies.session_id != ""
+            and cookies.username is not None
+            and cookies.username != "" and user_session.is_valid(request_payload.username, cookies.session_id)):
+        return SessionResponse(
+            status = "success",
+            message="Session already exists")
+
+    if not user_session.authenticate(request_payload.username, request_payload.password):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    session_id = str(uuid.uuid4())
+    response.set_cookie(
+        key="session_id",
+        value=session_id,
+        httponly=True,  # Prevents JavaScript client-side access (XSS defense)
+        samesite="none",  # CSRF defense
+        max_age=86400,  # Cookie expiration in seconds
+        secure=True
+    )
+
+    response.set_cookie(
+        key="username",
+        value=request_payload.username,
+        httponly=True,
+        samesite="none",
+        max_age=86400,
+        secure=True
+    )
+
+    if user_session.create(request_payload.username, session_id, expiry=86400):
+        return SessionResponse(
+            status = "success",
+            message="Session created successfully"
+        )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error while creating guest session"
+        )
+
 
 @app.post("/api/guest-session", response_model=GuestSessionResponse)
 def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie()]) -> GuestSessionResponse:
@@ -80,7 +196,7 @@ def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie(
         secure=True
     )
 
-    if user_session.store(username, session_id, expiry=86400):
+    if user_session.create(username, session_id, expiry=86400):
         return GuestSessionResponse(
             status = "success",
             message="Guest session created successfully"

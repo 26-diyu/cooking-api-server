@@ -4,8 +4,14 @@ from typing import Optional
 from sqlmodel import Field, SQLModel, Session, create_engine, select, Column, JSON
 from urllib.parse import quote_plus
 
+from config import Settings
 from data_model import Messages, Transcript, TextMessage, TextContent, MessageItem, RecipeContent, RecipeStepImage
 
+
+class Users(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    username: str
+    password: str
 
 class UserSession(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -13,6 +19,7 @@ class UserSession(SQLModel, table=True):
     session_id: str
     created_at: float = Field(default_factory=lambda: time.time())
     expiry: int = Field(default=86400)
+    active: bool = Field(default=True)
 
 class VideoTranscript(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -37,11 +44,49 @@ class RelationalDatabase:
         return cls._instance
 
     def __init__(self):
-        password = "recipe@123"
-        encoded_password = quote_plus(password)
-        DATABASE_URL = f"postgresql+psycopg://postgres:{encoded_password}@localhost:5432/test"
-        self.engine = create_engine(DATABASE_URL, echo=True)
+        settings = Settings()
+        encoded_password = quote_plus(settings.password)
+        database_url = f"postgresql+psycopg://{settings.user_name}:{encoded_password}@localhost:5432/{settings.database_name}"
+        self.engine = create_engine(database_url, echo=True)
         SQLModel.metadata.create_all(self.engine)
+
+    def get_password(self, username):
+        with Session(self.engine) as session:
+            statement = select(Users).where(Users.username == username)
+            results = session.exec(statement).all()
+            for us in results:
+                print(f"{us.id}: {us.username} - {us.password}")
+                return us.password
+        return None
+
+    def insert_user(self, username, password):
+        user = Users(username=username, password=password)
+        with Session(self.engine) as session:
+            session.add(user)
+            session.commit()
+            # Refresh to populate auto-generated fields like `id` from Postgres
+            session.refresh(user)
+            print(f"Created a user with id: {user.id}")
+            if user.id is None or user.id <= 0:
+                return False
+            else:
+                return True
+
+    def update_session(self, username, session_id, active=False):
+        with Session(self.engine) as session:
+            statement = select(UserSession).where(
+                UserSession.username == username,
+                UserSession.session_id == session_id,
+            )
+            user_session = session.exec(statement).first()
+            if user_session:
+                user_session.active = False
+                session.add(user_session)
+                session.commit()
+                session.refresh(user_session)
+                print(f"\nUpdated {user_session.id}'s active flag to {user_session.active}")
+                return True
+        return False
 
     def create_user_session(self, username, session_id, expiry=86400):
         user_session = UserSession(username=username, session_id=session_id, expires=expiry)
@@ -55,17 +100,18 @@ class RelationalDatabase:
                 return user_session.id
         except Exception as e:
             print("Failed to create user session:", e)
-            return -1
+            return None
 
     def get_user_session(self, username, session_id):
         with Session(self.engine) as session:
-            statement = select(UserSession).where(UserSession.username == username, UserSession.session_id == session_id)
+            statement = select(UserSession).where(UserSession.username == username,
+                                                  UserSession.session_id == session_id, UserSession.active == True)
             results = session.exec(statement).all()
             print("\n--- User Sessions ---")
             for us in results:
                 print(f"{us.id}: {us.username} - {us.session_id}")
                 return us.created_at, us.expiry
-        return -1, -1
+        return None, None
 
     def insert_transcript(self, transcript):
         transcript_sqlmodel = VideoTranscript(transcript=transcript.model_dump())
