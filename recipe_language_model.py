@@ -95,6 +95,9 @@ class RecipeLLM:
                     seconds = timestamp_description[0]
                     step_description = timestamp_description[1]
                     seconds = float(seconds.strip().strip('"').rstrip('s'))
+                    if seconds in timestamps:
+                        print(f"timestamp {seconds} already exists")
+                        continue
                     timestamps.append(seconds)
                     print(f"seconds: {seconds}, step_description: {step_description}")
                     image_path = f"{output_dir}/frame_at_{seconds}s.jpg"

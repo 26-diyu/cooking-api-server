@@ -1,7 +1,7 @@
 import requests
 from enum import Enum
 
-from data_model import RecipeContent, TextMessage, TextContent, RecipeMessage
+from data_model import RecipeContent, TextMessage, TextContent, RecipeMessage, ImprovedRecipeMessage
 from relational_database import RecipeConversation, RelationalDatabase
 
 class ImageTypeEnum(str, Enum):
@@ -13,10 +13,10 @@ class RecipeImprover:
         self.relational_database = RelationalDatabase.get_instance()
         self.api_url = "http://127.0.0.1:8028/api/classify-image"
 
-    def classify_image(self, image_path):
-        payload = {"image_path": image_path}
+    def classify_images(self, image_paths):
+        payload = {"image_paths": image_paths}
         headers = {"Content-Type": "application/json"}
-
+        image_classes = {}
         try:
             response = requests.post(
                 self.api_url, json=payload, headers=headers, timeout=10
@@ -30,10 +30,8 @@ class RecipeImprover:
             # Raise an exception for other HTTP errors (4xx, 5xx)
             response.raise_for_status()
             response_json = response.json()
-            if response_json["image_class"] == "close_up":
-                return ImageTypeEnum.CLOSE_UP
-            else:
-                return ImageTypeEnum.FAR_OFF
+            for image_resp in response_json["images"]:
+                image_classes[image_resp["image_path"]] = image_resp["image_class"]
         except requests.exceptions.HTTPError as http_err:
             print(
                 f"[HTTP Error] Status Code {response.status_code}: {http_err}"
@@ -44,7 +42,7 @@ class RecipeImprover:
             print("[Error] Request timed out.")
         except requests.exceptions.RequestException as err:
             print(f"[Error] An unexpected error occurred: {err}")
-        return ImageTypeEnum.CLOSE_UP
+        return image_classes
 
     def improve_recipe(self, username, recipe_conversation_id, messages) -> RecipeConversation:
         response_messages = []
@@ -65,15 +63,25 @@ class RecipeImprover:
         original_recipe_content = original_recipe_message["content"]
         print("original_recipe_content:", original_recipe_content)
         improved_recipe_content = RecipeContent(description="Here is the improved recipe")
+        image_paths = []
         for step in original_recipe_content["steps"]:
-            image_type = self.classify_image(step["image_path"])
+            image_paths.append(step["image_path"])
+        image_classes = self.classify_images(image_paths)
+
+        for step in original_recipe_content["steps"]:
+            step_copy = step.copy()
+            image_class = image_classes.get(step["image_path"], "non_recipe")
             print("image_path:", step["image_path"])
-            print("image_type:", image_type)
-            if image_type is ImageTypeEnum.CLOSE_UP:
-                improved_recipe_content.steps.append(step)
+            print("image_class:", image_class)
+            if image_class == "recipe":
+                improved_recipe_content.steps.append(step_copy)
             else:
-                print("Skipping the step :", step)
-        improved_recipe_message = RecipeMessage(frm="ai", mtype='recipe', content=improved_recipe_content)
+                print("Updating the image_status for the step_copy :", step_copy)
+                step_copy["image_status"] = "to-be-replaced"
+                print("Updated the image_status for the step_copy :", step_copy)
+                improved_recipe_content.steps.append(step_copy)
+
+        improved_recipe_message = ImprovedRecipeMessage(frm="ai", mtype='improved-recipe', content=improved_recipe_content)
         print("improved_recipe_message:", improved_recipe_message)
         response_messages.append(improved_recipe_message)
         improve_recipe_prompt_message = TextMessage(frm="ai",
@@ -84,6 +92,7 @@ class RecipeImprover:
                                                                                   recipe_conversation_id,
                                                                                   response_messages)
         print("recipe_conversation_id:", recipe_conversation_id)
+        recipe_title = self.relational_database.get_recipe_conversation_title(username, recipe_conversation_id)
         recipe_conversation = RecipeConversation(id=recipe_conversation_id,
-                                                    messages=response_messages)
+                                                    messages=response_messages, title=recipe_title)
         return recipe_conversation

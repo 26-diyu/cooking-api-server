@@ -26,6 +26,12 @@ class RecipeMessage(SQLModel):
     mtype: Literal["recipe"] = "recipe"
     content: RecipeContent = Field(default=None)
 
+class ImprovedRecipeMessage(SQLModel):
+    mid: str = Field(default=str(uuid.uuid4()))
+    frm: str = Field(default="")
+    mtype: Literal["improved-recipe"] = "improved-recipe"
+    content: RecipeContent = Field(default=None)
+
 class IngredientMessage(SQLModel):
     mid: str = Field(default=str(uuid.uuid4()))
     frm: str = Field(default="")
@@ -42,7 +48,7 @@ class TextMessage(SQLModel):
     content: TextContent = Field(default=None)
 
 MessageItem = Annotated[
-    Union[RecipeMessage, IngredientMessage, TextMessage],
+    Union[RecipeMessage, ImprovedRecipeMessage, IngredientMessage, TextMessage],
     Field(discriminator="mtype")
 ]
 
