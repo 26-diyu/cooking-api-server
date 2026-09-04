@@ -1,4 +1,6 @@
+import json
 import os
+import urllib
 
 from youtube_transcript_api import YouTubeTranscriptApi
 
@@ -10,13 +12,81 @@ class YouTubeUtil:
     def __init__(self):
         self.youtube_transcript_api = YouTubeTranscriptApi()
 
+    def format_timestamp(self, ms):
+        """Converts milliseconds to HH:MM:SS or MM:SS format."""
+        seconds = int(ms // 1000)
+        minutes, secs = divmod(seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        if hours > 0:
+            return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+        return f"{minutes:02d}:{secs:02d}"
+
+    def get_transcript(self, video_url, langs=["en-US", "en", "en-GB", "en-IN"]):
+        ydl_opts = {
+            'extractor_args': {
+                'youtube': {
+                    'player_client': ['ios', 'android'],
+                }
+            },
+            'concurrent_fragment_downloads': 4,
+            'outtmpl': '%(title)s.%(ext)s',
+            "skip_download": True,  # Do not download video/audio bytes
+            "writesubtitles": True,  # Extract manual subtitles
+            "writeautomaticsub": True,  # Fallback to auto-generated captions
+            "quiet": True,  # Suppress CLI logging output
+        }
+
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(video_url, download=False)
+
+            # Check manual subtitles first, fallback to automatic captions
+            subtitles = info.get("subtitles") or info.get("automatic_captions")
+
+            if not subtitles or len(set(langs).intersection(subtitles.keys())) == 0:
+                available = list(subtitles.keys()) if subtitles else []
+                raise ValueError(f"Languages '{langs}' not found. Available: {available}")
+
+            available_langs = list(set(langs).intersection(subtitles.keys()))
+            # Find the json3 or vtt format track for parsing
+            sub_formats = subtitles[available_langs[0]]
+            track_url = None
+            for fmt in sub_formats:
+                if fmt.get("ext") == "json3":
+                    track_url = fmt.get("url")
+                    break
+
+            # Fallback to first available URL format if json3 is absent
+            if not track_url:
+                track_url = sub_formats[0]["url"]
+
+            # Fetch subtitle content directly via HTTP
+            req = urllib.request.Request(track_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req) as response:
+                data = json.loads(response.read().decode("utf-8"))
+
+            # Parse text segments from YouTube json3 format
+            transcript_data = []
+            for event in data.get("events", []):
+                start_ms = event.get("tStartMs", 0)
+                if "segs" in event:
+                    text = "".join(seg.get("utf8", "") for seg in event["segs"]).strip()
+                    if text and text != "\n":
+                        transcript_data.append({
+                            "timestamp": self.format_timestamp(start_ms),
+                            "start_ms": start_ms,
+                            "text": text
+                        })
+
+            return transcript_data
+
     def fetch_transcript(self, video_url) -> Transcript:
         video_id = video_url.split("v=")[-1]
-        transcript_response = self.youtube_transcript_api.fetch(video_id=video_id, languages=["en-US", "en", "en-GB", "en-IN"])
+        #transcript_response = self.youtube_transcript_api.fetch(video_id=video_id, languages=["en-US", "en", "en-GB", "en-IN"])
+        transcript_data = self.get_transcript(video_url)
         transcript = Transcript(video_id=video_id, language="en", timestamp_texts=[])
-        for entry in transcript_response.snippets:
-            start_time = entry.start
-            text = entry.text
+        for entry in transcript_data:
+            start_time = int((entry["start_ms"]/1000.0)*100)/100.0
+            text = entry["text"]
             transcript.timestamp_texts.append(TimestampText(timestamp=start_time, text=text))
         return transcript
 

@@ -89,6 +89,7 @@ class RecipeLLM:
         print("KEY STEPS")
         output_dir = f'data/{transcript.get("video_id")}/key-frames'
         timestamps = []
+        step_descriptions_set = set()
         for timestamp_description in response["steps"]:
             try:
                 if len(timestamp_description) == 2:
@@ -98,7 +99,11 @@ class RecipeLLM:
                     if seconds in timestamps:
                         print(f"timestamp {seconds} already exists")
                         continue
+                    if step_description.strip().lower() in step_descriptions_set:
+                        print(f"step {step_description} already exists")
+                        continue
                     timestamps.append(seconds)
+                    step_descriptions_set.add(step_description.strip().lower())
                     print(f"seconds: {seconds}, step_description: {step_description}")
                     image_path = f"{output_dir}/frame_at_{seconds}s.jpg"
                     if os.path.exists(f"{self.base_path}/{image_path}"):
