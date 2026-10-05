@@ -176,8 +176,8 @@ def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie(
             status = "success",
             message="Guest session already exists")
     session_id = str(uuid.uuid4())
-    #username = f"guest{session_id[:8]}"
-    username = "guest123458"
+    username = f"guest{session_id[:8]}"
+    #username = "guest123458"
     response.set_cookie(
         key="session_id",
         value=session_id,

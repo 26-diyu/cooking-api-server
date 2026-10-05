@@ -89,7 +89,7 @@ class RelationalDatabase:
         return False
 
     def create_user_session(self, username, session_id, expiry=86400):
-        user_session = UserSession(username=username, session_id=session_id, expires=expiry)
+        user_session = UserSession(username=username, session_id=session_id, expiry=expiry)
         try:
             with Session(self.engine) as session:
                 session.add(user_session)
