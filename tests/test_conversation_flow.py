@@ -4,6 +4,7 @@ import pytest
 from cooking_api_server.data_model import (
     RecipeContent,
     RecipeMessage,
+    RecipeStep,
     TextContent,
     TextMessage,
     TimestampText,
@@ -39,7 +40,7 @@ def text(value):
 def llm(monkeypatch):
     calls = []
     monkeypatch.setattr(RecipeLLM, "extract_ingredients", lambda self, url: calls.append(url) or ["salt"])
-    monkeypatch.setattr(RecipeLLM, "extract_key_steps", lambda self, transcript: RecipeContent(description="steps"))
+    monkeypatch.setattr(RecipeLLM, "extract_key_steps", lambda self, transcript: RecipeContent(steps=[RecipeStep()]))
     monkeypatch.setattr(RecipeLLM, "generate_title", lambda self, url: "Easy Samosa")
     return calls
 
@@ -82,6 +83,14 @@ def test_recipe_after_ingredients_uses_the_link_sent_earlier(database, llm, monk
     conversation = RecipeGenerator(base_path="").generate_recipe("alice", 7, messages)
     assert fetched == [URL]
     assert [m.mtype for m in conversation.messages] == ["recipe", "text"]
+
+
+def test_video_without_cooking_steps(database, llm, monkeypatch):
+    monkeypatch.setattr(YouTubeUtil, "load_transcript", lambda self, relational_database, url: {})
+    monkeypatch.setattr(RecipeLLM, "extract_key_steps", lambda self, transcript: RecipeContent())
+    conversation = RecipeGenerator(base_path="").generate_recipe("alice", 7, [text(URL)])
+    assert "couldn't find any cooking steps" in conversation.messages[0].content.text
+    assert conversation.messages[1].content.text == SEND_LINK_PROMPT
 
 
 def test_transcript_is_fetched_and_stored_only_once(database, monkeypatch):

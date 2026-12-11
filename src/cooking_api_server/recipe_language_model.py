@@ -1,9 +1,12 @@
+import math
 import os
+import re
 import time
 import traceback
 
 from cooking_api_server.data_model import Transcript, RecipeContent, RecipeStep
 from langchain_ollama import ChatOllama
+from langchain_core.exceptions import OutputParserException
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
 
@@ -13,19 +16,25 @@ from cooking_api_server.youtube_util import YouTubeUtil
 
 # Ollama silently drops text beyond the model's context (4096 tokens by default)
 MAX_TEXT_LENGTH = 8000
+# Timestamps need more tokens than words, and the list of steps is longer than that of ingredients
+MAX_TRANSCRIPT_LENGTH = 5000
+MAX_STEPS = 15
+# The model sometimes repeats itself endlessly; the answer is then cut off and the complete part is used
+MAX_OUTPUT_TOKENS = 1000
 
 def split_text(text, max_length=MAX_TEXT_LENGTH) -> list:
-    """Split at line breaks into as few parts as possible."""
-    parts = [""]
+    """Split at line breaks into parts of similar size, of about max_length at most."""
+    count = max(1, math.ceil(len(text) / max_length))
+    parts = [""] * count
+    position = 0
     for line in text.splitlines(keepends=True):
-        if parts[-1] and len(parts[-1]) + len(line) > max_length:
-            parts.append("")
-        parts[-1] += line
-    return parts
+        parts[position * count // len(text)] += line
+        position += len(line)
+    return [part for part in parts if part] or [""]
 
 class RecipeLLM:
     def __init__(self, base_path=None):
-        self.llm = ChatOllama(model="llama3.2", temperature=0, keep_alive="30m")
+        self.llm = ChatOllama(model="llama3.2", temperature=0, keep_alive="30m", num_predict=MAX_OUTPUT_TOKENS)
         self.relational_database = RelationalDatabase.get_instance()
         self.base_path = base_path
         self.youtube_util = YouTubeUtil()
@@ -55,13 +64,11 @@ class RecipeLLM:
         return video_description
 
     def extract_key_steps(self, transcript:Transcript) -> RecipeContent:
-        timestamp_text_dict = {}
         transcript_text = ""
         for timestamp_text in transcript.get("timestamp_texts", []):
             timestamp = timestamp_text.get('timestamp', 0.0)
             text = timestamp_text.get('text', "")
             transcript_text += f"[{timestamp:.2f}s]: {text}\n"
-            timestamp_text_dict[timestamp] = text
         print(transcript_text)
         system_prompt = """
         You are an expert culinary assistant. Your goal is to parse a raw video transcript and extract the definitive, step-by-step cooking instructions for a recipe.
@@ -70,7 +77,7 @@ class RecipeLLM:
         1. FOCUS ON ACTIONS: Extract steps that involve physical cooking actions (e.g., heating a pan, adding ingredients, adjusting flame, blending, plating).
         2. FILTER OUT NOISE: Ignore conversational filler, background talk, anecdotes, or repetitive instructions. 
         3. PRESERVE TIMESTAMPS: Keep the exact timestamp provided in the transcript for each step so users can reference the video.
-        4. LIMIT NUMBER OF OUTPUT STEPS: Limit the number of output steps below 15
+        4. LIMIT NUMBER OF OUTPUT STEPS: Limit the number of output steps to at most {max_steps}
         
         ### INSTRUCTIONS FOR YOUR OUTPUT:
         You must respond ONLY with a valid JSON object. Do not include any conversational filler, markdown formatting (like ```json), or text outside the JSON object. 
@@ -88,51 +95,95 @@ class RecipeLLM:
         ])
         # Chain them together
         chain = prompt | self.llm | JsonOutputParser()
-        response = None
-        counter = 0
-        while response is None and counter < 3:
-            # Run the chain
+        description = ""
+        steps = []
+        parts = split_text(transcript_text, MAX_TRANSCRIPT_LENGTH)
+        # Each part gets its share of the steps, so that the whole video is covered
+        max_steps_per_part = max(3, math.ceil(MAX_STEPS / len(parts)))
+        for part in parts:
             start_time = time.time()
-            response = chain.invoke({"transcript": transcript_text})
-            end_time = time.time()
-            print("Time taken to generate key steps (seconds) ", (end_time - start_time))
-            counter += 1
-
-        if response is None:
-            return RecipeContent(description="", steps=[])
-
-        print(response)
-        recipe_content = RecipeContent(description=response['description'], steps=[])
-        print("KEY STEPS")
-        output_dir = f'data/{transcript.get("video_id")}/key-frames'
-        timestamps = []
-        step_descriptions_set = set()
-        for timestamp_description in response["steps"]:
             try:
-                if len(timestamp_description) == 2:
-                    seconds = timestamp_description[0]
-                    step_description = timestamp_description[1]
-                    seconds = float(seconds.strip().strip('"').rstrip('s'))
-                    if seconds in timestamps:
-                        print(f"timestamp {seconds} already exists")
-                        continue
-                    if step_description.strip().lower() in step_descriptions_set:
-                        print(f"step {step_description} already exists")
-                        continue
-                    timestamps.append(seconds)
-                    step_descriptions_set.add(step_description.strip().lower())
-                    print(f"seconds: {seconds}, step_description: {step_description}")
-                    image_path = f"{output_dir}/frame_at_{seconds}s.jpg"
-                    if os.path.exists(f"{self.base_path}/{image_path}"):
-                        image_status = "extracted"
-                    else:
-                        image_status = "extracting"
-                    recipe_step = RecipeStep(timestamp=seconds,
-                                             description=step_description, image_path=image_path, image_status=image_status)
-                    recipe_content.steps.append(recipe_step)
-            except ValueError:
-                print(f"Skipping invalid timestamp: {timestamp_description}")
+                response = chain.invoke({"transcript": part, "max_steps": max_steps_per_part})
+            except OutputParserException as e:
+                print("Skipping a part of the transcript:", e)
+                continue
+            print("Time taken to generate key steps (seconds) ", (time.time() - start_time))
+            print(response)
+            if not isinstance(response, dict):
+                continue
+            description = description or response.get("description", "")
+            part_timestamps = [float(seconds) for seconds in re.findall(r"^\[([\d.]+)s\]:", part, re.MULTILINE)]
+            part_steps = self._parse_steps(response.get("steps") or [], part_timestamps, steps)
+            steps += self._limit_steps(part_steps, max_steps_per_part)
+        steps = self._limit_steps(steps, MAX_STEPS)
+
+        print("KEY STEPS")
+        recipe_content = RecipeContent(description=description, steps=[])
+        output_dir = f'data/{transcript.get("video_id")}/key-frames'
+        for seconds, step_description in steps:
+            print(f"seconds: {seconds}, step_description: {step_description}")
+            image_path = f"{output_dir}/frame_at_{seconds}s.jpg"
+            if os.path.exists(f"{self.base_path}/{image_path}"):
+                image_status = "extracted"
+            else:
+                image_status = "extracting"
+            recipe_content.steps.append(RecipeStep(timestamp=seconds, description=step_description,
+                                                   image_path=image_path, image_status=image_status))
         return recipe_content
+
+    def _parse_steps(self, raw_steps, transcript_timestamps, previous_steps) -> list:
+        """Convert the model's answer to (seconds, description), without invalid and repeated steps."""
+        timestamps = {seconds for seconds, _ in previous_steps}
+        descriptions = {description.lower() for _, description in previous_steps}
+        steps = []
+        for raw_step in raw_steps:
+            try:
+                seconds, description = raw_step
+                seconds = float(str(seconds).strip().strip('"[]').rstrip('s'))
+                # The model sometimes makes up a timestamp
+                seconds = min(transcript_timestamps, key=lambda timestamp: abs(timestamp - seconds))
+                description = str(description).strip()
+            except (TypeError, ValueError):
+                print(f"Skipping invalid step: {raw_step}")
+                continue
+            if seconds in timestamps or description.lower() in descriptions:
+                print(f"Skipping repeated step: {raw_step}")
+                continue
+            timestamps.add(seconds)
+            descriptions.add(description.lower())
+            steps.append((seconds, description))
+        return steps
+
+    def _limit_steps(self, steps, max_steps) -> list:
+        """
+        Reduce the number of steps, keeping the whole recipe from start to finish.
+
+        Neighboring steps are grouped and the model chooses one of each group. Choosing from
+        all steps at once does not work: the model then keeps the first ones and drops the end.
+        """
+        if len(steps) <= max_steps:
+            return steps
+        prompt = ChatPromptTemplate.from_messages([
+            ("system", """
+        You get a few numbered steps of a recipe. Which single step matters most for cooking the dish?
+        Prefer a concrete cooking action over remarks, tips and repetitions.
+        You must respond ONLY with a valid JSON object: {{"step": number}}
+        """),
+            ("user", "{steps}")
+        ])
+        chain = prompt | self.llm | JsonOutputParser()
+        chosen_steps = []
+        for i in range(max_steps):
+            group = steps[i * len(steps) // max_steps:(i + 1) * len(steps) // max_steps]
+            chosen = 1
+            if len(group) > 1:
+                numbered_steps = "\n".join(f"{n}. {description}" for n, (_, description) in enumerate(group, start=1))
+                try:
+                    chosen = int(chain.invoke({"steps": numbered_steps})["step"])
+                except (OutputParserException, KeyError, TypeError, ValueError) as e:
+                    print("Failed to choose a step:", e)
+            chosen_steps.append(group[chosen - 1] if 1 <= chosen <= len(group) else group[0])
+        return chosen_steps
 
     def generate_title(self, video_url) -> str:
         print("Generating title ...")
@@ -169,7 +220,7 @@ class RecipeLLM:
         try:
             # Chain them together
             chain = prompt | self.llm | JsonOutputParser()
-            response = chain.invoke({"text": text})
+            response = chain.invoke({"text": text[:MAX_TEXT_LENGTH]})
             print("response:", response)
             return response["title"]
         except:

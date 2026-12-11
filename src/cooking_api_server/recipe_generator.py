@@ -28,6 +28,9 @@ class RecipeGenerator:
             return self._ask_for_link(username, recipe_conversation_id, str(e))
         recipe_content = self.recipe_llm.extract_key_steps(transcript)
         print("recipe_content:", recipe_content)
+        if not recipe_content.steps:
+            return self._ask_for_link(username, recipe_conversation_id,
+                                      "Sorry, I couldn't find any cooking steps in this video.")
         print("inserting recipe_step_image_status ...")
         row_count = self.relational_database.insert_recipe_step_image(recipe_content)
         print("inserted recipe_step_image_status row count:", row_count)
