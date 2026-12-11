@@ -20,7 +20,4 @@ class UserSession:
         return True
 
     def authenticate(self, username, password):
-        if self.relational_database.get_password(username) == password:
-            return True
-        else:
-            return False
+        return self.relational_database.check_password(username, password)

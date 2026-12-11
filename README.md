@@ -11,6 +11,11 @@ pip install -e ".[dev]" -c requirements.txt
 
 Configure the database: copy `.env.example` to `.env` and fill in the values. Never commit `.env`.
 
+If the database was created before passwords were hashed, stop the server, back up the database and migrate it once. The first command only shows what would change
+
+python -m cooking_api_server.migrate_users
+python -m cooking_api_server.migrate_users --apply
+
 Create the local HTTPS certificate with [mkcert](https://github.com/FiloSottile/mkcert) (writes `localhost+1.pem` and `localhost+1-key.pem`, which git ignores)
 
 mkcert -install
