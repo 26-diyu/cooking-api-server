@@ -1,5 +1,5 @@
-from data_model import Messages, TextContent, TextMessage
-from relational_database import RelationalDatabase, RecipeConversation
+from cooking_api_server.data_model import Messages, TextContent, TextMessage
+from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
 
 
 class GenericResponseGenerator:

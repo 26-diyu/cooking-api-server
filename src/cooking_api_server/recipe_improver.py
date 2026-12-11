@@ -1,15 +1,14 @@
 import requests
-from enum import Enum
 
-from data_model import RecipeContent, TextMessage, TextContent, RecipeMessage, ImprovedRecipeMessage
-from relational_database import RecipeConversation, RelationalDatabase
-
-class ImageTypeEnum(str, Enum):
-    CLOSE_UP = "close_up"
-    FAR_OFF = "far_off"
+from cooking_api_server.data_model import RecipeContent, TextMessage, TextContent, RecipeMessage, ImprovedRecipeMessage
+from cooking_api_server.intent_classifier import LIST_INGREDIENTS_PROMPT
+from cooking_api_server.recipe_generator import RecipeGenerator
+from cooking_api_server.relational_database import RecipeConversation, RelationalDatabase
+from cooking_api_server.youtube_util import find_latest_video_url, find_recipe
 
 class RecipeImprover:
-    def __init__(self):
+    def __init__(self, base_path):
+        self.base_path = base_path
         self.relational_database = RelationalDatabase.get_instance()
         self.api_url = "http://127.0.0.1:8028/api/classify-image"
 
@@ -25,7 +24,7 @@ class RecipeImprover:
             # Explicit handling for 400 Bad Request
             if response.status_code == 400:
                 print(f"[Error 400] Bad Request: {response.text}")
-                return ImageTypeEnum.CLOSE_UP
+                return image_classes
 
             # Raise an exception for other HTTP errors (4xx, 5xx)
             response.raise_for_status()
@@ -46,20 +45,11 @@ class RecipeImprover:
 
     def improve_recipe(self, username, recipe_conversation_id, messages) -> RecipeConversation:
         response_messages = []
-        original_recipe_message = None
-        for i in range(len(messages)-1, -1, -1):
-            message = messages[i]
-            print("i:, message:", i, message)
-            if message["mtype"] == 'recipe':
-                original_recipe_message = message
-                break
-
+        original_recipe_message = find_recipe(messages, find_latest_video_url(messages))
         if original_recipe_message is None:
-            new_message = TextMessage(frm="ai", content=TextContent(text="No generated recipe found in the past messages"))
-            response_messages.append(new_message)
-            self.relational_database.add_recipe_conversation(username, response_messages)
-            recipe_conversation = RecipeConversation(id=recipe_conversation_id, messages=response_messages)
-            return recipe_conversation
+            # The improvement depends on the images, which are only extracted once the recipe is shown
+            recipe_generator = RecipeGenerator(base_path=self.base_path)
+            return recipe_generator.generate_recipe(username, recipe_conversation_id, messages, for_improvement=True)
         original_recipe_content = original_recipe_message["content"]
         print("original_recipe_content:", original_recipe_content)
         improved_recipe_content = RecipeContent(description="Here is the improved recipe")
@@ -85,7 +75,7 @@ class RecipeImprover:
         print("improved_recipe_message:", improved_recipe_message)
         response_messages.append(improved_recipe_message)
         improve_recipe_prompt_message = TextMessage(frm="ai",
-                                                    content=TextContent(text="Would you like to list the ingredients for the recipe?"))
+                                                    content=TextContent(text=LIST_INGREDIENTS_PROMPT))
         response_messages.append(improve_recipe_prompt_message)
         print("response_payload:", response_messages)
         recipe_conversation_id = self.relational_database.add_recipe_conversation(username,

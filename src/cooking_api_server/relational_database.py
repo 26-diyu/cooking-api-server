@@ -1,17 +1,22 @@
 import threading
 import time
 from typing import Optional
+from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Field, SQLModel, Session, create_engine, select, Column, JSON
 from urllib.parse import quote_plus
 
-from config import Settings
-from data_model import Messages, Transcript, TextMessage, TextContent, MessageItem, RecipeContent, RecipeStepImage
+from cooking_api_server.config import Settings
+from cooking_api_server.data_model import Messages, Transcript, TextMessage, TextContent, MessageItem, RecipeContent, RecipeStepImage
+from cooking_api_server.passwords import hash_password, verify_password
 
+
+DEFAULT_TITLE = "Recipe Conversation"
 
 class Users(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
-    username: str
-    password: str
+    username: str = Field(unique=True)
+    password: str  # hashed, see passwords.py
 
 class UserSession(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -27,9 +32,21 @@ class VideoTranscript(SQLModel, table=True):
 
 class RecipeConversation(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
-    title: Optional[str] = Field(default="Recipe Conversation")
+    title: Optional[str] = Field(default=DEFAULT_TITLE)
     username: Optional[str] = Field(default="")
     messages: Optional[list[MessageItem]] = Field(default=None, sa_type=JSON)
+
+def create_database_engine(echo=True):
+    settings = Settings()
+    encoded_password = quote_plus(settings.password)
+    database_url = f"postgresql+psycopg://{settings.user_name}:{encoded_password}@localhost:5432/{settings.database_name}"
+    # hide_parameters keeps password hashes and session ids out of the SQL log
+    return create_engine(database_url, echo=echo, hide_parameters=True)
+
+def usernames_are_unique(bind) -> bool:
+    inspector = inspect(bind)
+    unique = inspector.get_unique_constraints("users") + [i for i in inspector.get_indexes("users") if i["unique"]]
+    return any(u["column_names"] == ["username"] for u in unique)
 
 class RelationalDatabase:
     _instance = None
@@ -44,26 +61,27 @@ class RelationalDatabase:
         return cls._instance
 
     def __init__(self):
-        settings = Settings()
-        encoded_password = quote_plus(settings.password)
-        database_url = f"postgresql+psycopg://{settings.user_name}:{encoded_password}@localhost:5432/{settings.database_name}"
-        self.engine = create_engine(database_url, echo=True)
+        self.engine = create_database_engine()
         SQLModel.metadata.create_all(self.engine)
+        if not usernames_are_unique(self.engine):
+            # create_all does not alter existing tables
+            raise RuntimeError("The users table must be migrated once. "
+                               "Run: python -m cooking_api_server.migrate_users")
 
-    def get_password(self, username):
+    def check_password(self, username, password) -> bool:
         with Session(self.engine) as session:
-            statement = select(Users).where(Users.username == username)
-            results = session.exec(statement).all()
-            for us in results:
-                print(f"{us.id}: {us.username} - {us.password}")
-                return us.password
-        return None
+            user = session.exec(select(Users).where(Users.username == username)).first()
+            return user is not None and verify_password(password, user.password)
 
     def insert_user(self, username, password):
-        user = Users(username=username, password=password)
+        user = Users(username=username, password=hash_password(password))
         with Session(self.engine) as session:
             session.add(user)
-            session.commit()
+            try:
+                session.commit()
+            except IntegrityError:
+                print("Username already exists:", username)
+                return False
             # Refresh to populate auto-generated fields like `id` from Postgres
             session.refresh(user)
             print(f"Created a user with id: {user.id}")
@@ -109,7 +127,7 @@ class RelationalDatabase:
             results = session.exec(statement).all()
             print("\n--- User Sessions ---")
             for us in results:
-                print(f"{us.id}: {us.username} - {us.session_id}")
+                print(f"{us.id}: {us.username}")
                 return us.created_at, us.expiry
         return None, None
 
@@ -192,7 +210,7 @@ class RelationalDatabase:
             for conversation in results:
                 print(f"{conversation.id}: {conversation.title}")
                 return conversation.title
-        return "Recipe Conversation"
+        return DEFAULT_TITLE
 
     def add_recipe_conversation(self, username:str, recipe_conversation_id:int, new_messages:list):
         messages = self.get_recipe_conversation_messages(username, recipe_conversation_id)

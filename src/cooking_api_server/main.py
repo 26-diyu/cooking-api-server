@@ -15,14 +15,16 @@ from sse_starlette.sse import EventSourceResponse
 import yt_dlp
 import cv2
 
-from data_model import Messages, RecipeConversationList, TextMessage, TextContent
-from generic_response_generator import GenericResponseGenerator
-from ingredient_extractor import IngredientExtractor
-from intent_classifier import HybridIntentClassifier, IntentEnum
-from relational_database import RelationalDatabase, RecipeConversation
-from user_session import UserSession
-from recipe_generator import RecipeGenerator
-from recipe_improver import RecipeImprover
+from cooking_api_server.config import Settings
+from cooking_api_server.data_model import Messages, RecipeConversationList, TextMessage, TextContent
+from cooking_api_server.generic_response_generator import GenericResponseGenerator
+from cooking_api_server.ingredient_extractor import IngredientExtractor
+from cooking_api_server.intent_classifier import GREETING, HybridIntentClassifier, IntentEnum
+from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
+from cooking_api_server.user_session import UserSession
+from cooking_api_server.recipe_generator import RecipeGenerator
+from cooking_api_server.recipe_improver import RecipeImprover
+from cooking_api_server.youtube_client import YouTubeError, download_video
 
 app = FastAPI(title="Cooking Recipe API")
 
@@ -36,7 +38,7 @@ app.add_middleware(
 relational_database = RelationalDatabase.get_instance()
 hybrid_intent_classifier = HybridIntentClassifier()
 
-BASE_PATH = "C:/Users/Gautam Solanki/Desktop/projects/cooking-shared"
+BASE_PATH = Settings().shared_path.resolve().as_posix()
 IMAGE_DIRECTORY = Path(BASE_PATH + "/data").resolve()
 
 class Cookies(BaseModel):
@@ -78,7 +80,7 @@ def create_user(request_payload: UserCredentials) -> CreateUserResponse:
 
 @app.get("/api/session", response_model=SessionResponse)
 def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is not None
             and cookies.session_id is not None
             and cookies.session_id != ""
@@ -94,7 +96,7 @@ def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
 @app.post("/api/delete-session", response_model=SessionResponse)
 def delete_session(response: Response, cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
     user_session = UserSession()
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is None
             or cookies.session_id is None
             or cookies.session_id == ""
@@ -119,7 +121,7 @@ def delete_session(response: Response, cookies: Annotated[Cookies, Cookie()]) ->
 @app.post("/api/create-session", response_model=SessionResponse)
 def create_session(response: Response, request_payload: UserCredentials, cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
     user_session = UserSession()
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is not None
             and cookies.session_id is not None
             and cookies.session_id != ""
@@ -166,7 +168,7 @@ def create_session(response: Response, request_payload: UserCredentials, cookies
 @app.post("/api/guest-session", response_model=GuestSessionResponse)
 def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie()]) -> GuestSessionResponse:
     user_session = UserSession()
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is not None
             and cookies.session_id is not None
             and cookies.session_id != ""
@@ -209,7 +211,7 @@ def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie(
 
 @app.get("/api/guest-session", response_model=GuestSessionResponse)
 def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> GuestSessionResponse:
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is not None
             and cookies.session_id is not None
             and cookies.session_id != ""
@@ -225,9 +227,6 @@ def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> GuestSessionResp
 @app.get("/api/recipe-conversation-list", response_model=RecipeConversationList)
 def get_recipe_conversation_list(cookies: Annotated[Cookies, Cookie()]) -> RecipeConversationList:
     user_session = UserSession()
-    print("cookies:", cookies)
-    print("cookies:", cookies)
-    print("cookies.session_id:", cookies.session_id)
     print("cookies.username:", cookies.username)
     if cookies is None or not user_session.is_valid(cookies.username, cookies.session_id):
         raise HTTPException(
@@ -241,8 +240,6 @@ def get_recipe_conversation_list(cookies: Annotated[Cookies, Cookie()]) -> Recip
 @app.get("/api/recipe-conversation/{recipe_conversation_id}", response_model=RecipeConversation)
 def get_recipe_conversation(recipe_conversation_id: int, cookies: Annotated[Cookies, Cookie()]) -> RecipeConversation:
     user_session = UserSession()
-    print("cookies:", cookies)
-    print("cookies.session_id:", cookies.session_id)
     print("cookies.username:", cookies.username)
     if cookies is None or not user_session.is_valid(cookies.username, cookies.session_id):
         raise HTTPException(
@@ -252,7 +249,7 @@ def get_recipe_conversation(recipe_conversation_id: int, cookies: Annotated[Cook
     if recipe_conversation_id == 0:
         response_payload = []
         initial_message = TextMessage(frm="ai",
-                                      content=TextContent(text="Hi! Send me a YouTube cooking video link or click a recipe to get started."))
+                                      content=TextContent(text=GREETING))
         response_payload.append(initial_message)
         recipe_conversation_id = relational_database.insert_recipe_conversation(cookies.username, response_payload)
         recipe_conversation = RecipeConversation(username=cookies.username,
@@ -269,8 +266,6 @@ def get_recipe_conversation(recipe_conversation_id: int, cookies: Annotated[Cook
 @app.post("/api/recipe-conversation/{recipe_conversation_id}", response_model=RecipeConversation)
 def update_recipe_conversation(recipe_conversation_id: int, request_payload: Messages, cookies: Annotated[Cookies, Cookie()]) -> RecipeConversation:
     user_session = UserSession()
-    print("cookies:", cookies)
-    print("cookies.session_id:", cookies.session_id)
     print("cookies.username:", cookies.username)
     if cookies is None or not user_session.is_valid(cookies.username, cookies.session_id):
         raise HTTPException(
@@ -284,26 +279,19 @@ def update_recipe_conversation(recipe_conversation_id: int, request_payload: Mes
     print("added messages to the recipe conversation id:", recipe_conversation_id)
     recipe_conversation_messages = relational_database.get_recipe_conversation_messages(username=cookies.username, recipe_conversation_id=recipe_conversation_id)
     print("recipe_conversation_messages:", recipe_conversation_messages)
-    last_text_messages = ""
-    count = 0
-    start = len(recipe_conversation_messages) - 1
-    for i in range(start, -1, -1):
-        message = recipe_conversation_messages[i]
+    last_texts = []
+    for message in reversed(recipe_conversation_messages[-2:]):
         if message["mtype"] != "text":
             break
-        last_text_messages = message["content"]["text"] + " " + last_text_messages
-        count += 1
-        if count >= 2:
-            break
-
-    print("last_text_messages:", last_text_messages)
-    result = hybrid_intent_classifier.classify(last_text_messages)
+        last_texts.append(message["content"]["text"])
+    user_message, previous_message = (last_texts + ["", ""])[:2]
+    result = hybrid_intent_classifier.classify(user_message, previous_message)
     print("intent classification result:", result)
     if result.intent == IntentEnum.GENERATE_RECIPE:
         recipe_generator = RecipeGenerator(base_path=BASE_PATH)
-        recipe_conversation = recipe_generator.generate_recipe(cookies.username, recipe_conversation_id, messages)
+        recipe_conversation = recipe_generator.generate_recipe(cookies.username, recipe_conversation_id, recipe_conversation_messages)
     elif result.intent == IntentEnum.IMPROVE_RECIPE:
-        recipe_improver = RecipeImprover()
+        recipe_improver = RecipeImprover(base_path=BASE_PATH)
         recipe_conversation = recipe_improver.improve_recipe(cookies.username, recipe_conversation_id, recipe_conversation_messages)
     elif result.intent == IntentEnum.EXTRACT_INGREDIENTS:
         ingredient_extractor = IngredientExtractor()
@@ -397,8 +385,11 @@ def extract_frame_at_timestamp(youtube_url: str, target_seconds: float, output_i
     }
 
     print(f"Downloading slice around {target_seconds}s...")
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([youtube_url])
+    try:
+        download_video(youtube_url, ydl_opts)
+    except YouTubeError:
+        print(f"Giving up on the frame at {target_seconds}s.")
+        return False
 
     # Open the downloaded clip locally in OpenCV
     cap = cv2.VideoCapture(temp_clip_path)
@@ -534,10 +525,13 @@ async def generate_single_image(
 
 @app.get("/api/generate-batch/stream-concurrent")
 async def stream_batch(recipe_conversation_id: int, message_id: str, cookies: Annotated[Cookies, Cookie()]):
-    print("cookies:", cookies)
-    print("cookies.session_id:", cookies.session_id)
     print("cookies.username:", cookies.username)
-    #TO-DO validate the session
+    if not UserSession().is_valid(cookies.username, cookies.session_id):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session cookies missing or expired"
+        )
+
     async def event_generator():
         queue: asyncio.Queue = asyncio.Queue()
 
