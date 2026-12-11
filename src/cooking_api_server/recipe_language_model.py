@@ -11,6 +11,18 @@ from cooking_api_server.relational_database import RelationalDatabase
 from cooking_api_server.youtube_client import YouTubeError, fetch_video_info
 from cooking_api_server.youtube_util import YouTubeUtil
 
+# Ollama silently drops text beyond the model's context (4096 tokens by default)
+MAX_TEXT_LENGTH = 8000
+
+def split_text(text, max_length=MAX_TEXT_LENGTH) -> list:
+    """Split at line breaks into as few parts as possible."""
+    parts = [""]
+    for line in text.splitlines(keepends=True):
+        if parts[-1] and len(parts[-1]) + len(line) > max_length:
+            parts.append("")
+        parts[-1] += line
+    return parts
+
 class RecipeLLM:
     def __init__(self, base_path=None):
         self.llm = ChatOllama(model="llama3.2", temperature=0, keep_alive="30m")
@@ -195,9 +207,13 @@ class RecipeLLM:
         ])
         # Chain them together
         chain = prompt | self.llm | JsonOutputParser()
-        response = chain.invoke({"text": text[:1000]})
-        print(response)
-        return response["ingredients"]
+        ingredients = []
+        for part in split_text(text):
+            response = chain.invoke({"text": part})
+            print(response)
+            already_listed = {ingredient.lower() for ingredient in ingredients}
+            ingredients += [i for i in response["ingredients"] if i.lower() not in already_listed]
+        return ingredients
 
 if __name__ == "__main__":
     video_id = "5de_BWIBnGk"

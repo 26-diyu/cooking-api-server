@@ -26,7 +26,8 @@ from cooking_api_server.recipe_language_model import RecipeLLM
 from cooking_api_server.relational_database import DEFAULT_TITLE
 from cooking_api_server.youtube_util import YouTubeUtil
 
-URL = "https://www.youtube.com/watch?v=abc123"
+URL = "https://www.youtube.com/watch?v=abcdefghij1"
+NEW_URL = "https://www.youtube.com/watch?v=abcdefghij2"
 RECIPE = RecipeMessage(frm="ai", content=RecipeContent()).model_dump()
 
 
@@ -63,9 +64,9 @@ def test_recipe_is_not_offered_again_when_it_exists(database, llm):
 
 
 def test_recipe_is_offered_for_a_new_link_after_an_older_recipe(database, llm):
-    messages = [text(URL), RECIPE, text(f"ingredients of {URL}new")]
+    messages = [text(URL), RECIPE, text(f"ingredients of {NEW_URL}")]
     conversation = IngredientExtractor().extract_ingredients("alice", 7, messages)
-    assert llm == [URL + "new"]
+    assert llm == [NEW_URL]
     assert [m.mtype for m in conversation.messages] == ["ingredient", "text"]
 
 
@@ -84,7 +85,7 @@ def test_recipe_after_ingredients_uses_the_link_sent_earlier(database, llm, monk
 
 
 def test_transcript_is_fetched_and_stored_only_once(database, monkeypatch):
-    transcript = Transcript(video_id="abc123", timestamp_texts=[TimestampText(timestamp=1.0, text="Chop")])
+    transcript = Transcript(video_id="abcdefghij1", timestamp_texts=[TimestampText(timestamp=1.0, text="Chop")])
     monkeypatch.setattr(YouTubeUtil, "fetch_transcript", lambda self, url: transcript)
     assert YouTubeUtil().load_transcript(database, URL) == transcript.model_dump()
     database.insert_transcript.assert_called_once_with(transcript)

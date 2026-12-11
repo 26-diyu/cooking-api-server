@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import urllib.request
 
 from youtube_transcript_api import YouTubeTranscriptApi
@@ -9,19 +10,25 @@ from cooking_api_server.youtube_client import YouTubeError, fetch_video_info
 import cv2
 import yt_dlp
 
+VIDEO_URL_PATTERN = re.compile(
+    r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch/?\?(?:[^\s#]*&)?v=|shorts/|live/|embed/|v/))"
+    r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])",
+    re.IGNORECASE,
+)
+
 def find_video_url(text):
-    for word in text.split():
-        if word.find("youtu.be") != -1 or word.find("youtube.com") != -1:
-            return word
-    return None
+    """Find a link to a video and return it in the form https://www.youtube.com/watch?v=<id>."""
+    match = VIDEO_URL_PATTERN.search(text)
+    return f"https://www.youtube.com/watch?v={match.group(1)}" if match else None
 
 def find_latest_video_url(messages: list):
     """Find the most recent link in the stored messages of a conversation."""
     for message in reversed(messages):
         if message["mtype"] == "text":
-            video_url = find_video_url(message["content"]["text"])
-            if video_url is not None:
-                return video_url
+            text = message["content"]["text"]
+            if "youtu.be" in text.lower() or "youtube.com" in text.lower():
+                # None if it is not a video, rather than silently using an older link
+                return find_video_url(text)
     return None
 
 class YouTubeUtil:

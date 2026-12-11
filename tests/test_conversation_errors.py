@@ -8,7 +8,8 @@ from cooking_api_server.recipe_language_model import RecipeLLM
 from cooking_api_server.youtube_client import YouTubeError
 from cooking_api_server.youtube_util import YouTubeUtil
 
-URL = "https://www.youtube.com/watch?v=abc123"
+URL = "https://www.youtube.com/watch?v=abcdefghij1"
+NEW_URL = "https://www.youtube.com/watch?v=abcdefghij2"
 
 
 def assert_replied(database, conversation, text, prompt=SEND_LINK_PROMPT):
