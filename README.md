@@ -9,6 +9,13 @@ Install (Python 3.11+), from the project root inside a virtual environment
 
 pip install -e ".[dev]" -c requirements.txt
 
+Configure the database: copy `.env.example` to `.env` and fill in the values. Never commit `.env`.
+
+Create the local HTTPS certificate with [mkcert](https://github.com/FiloSottile/mkcert) (writes `localhost+1.pem` and `localhost+1-key.pem`, which git ignores)
+
+mkcert -install
+mkcert localhost 127.0.0.1
+
 Run the tests
 
 pytest

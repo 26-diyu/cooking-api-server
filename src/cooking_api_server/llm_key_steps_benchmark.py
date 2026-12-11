@@ -5,15 +5,16 @@ from urllib.parse import quote_plus
 import psycopg
 from psycopg.rows import dict_row
 
+from cooking_api_server.config import Settings
 from cooking_api_server.recipe_language_model import RecipeLLM
 from cooking_api_server.relational_database import RelationalDatabase
 
 
 class LLMKeySteps:
     def __init__(self):
-        password = "recipe@123"
-        encoded_password = quote_plus(password)
-        self.DB_URL = f"postgresql://postgres:{encoded_password}@localhost:5432/test"
+        settings = Settings()
+        encoded_password = quote_plus(settings.password)
+        self.DB_URL = f"postgresql://{settings.user_name}:{encoded_password}@localhost:5432/{settings.database_name}"
         self.recipe_llm = RecipeLLM()
         self.relational_database = RelationalDatabase.get_instance()
 
