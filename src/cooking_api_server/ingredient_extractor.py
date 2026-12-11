@@ -3,7 +3,7 @@ from cooking_api_server.intent_classifier import GENERATE_RECIPE_PROMPT, SEND_LI
 from cooking_api_server.recipe_language_model import RecipeLLM
 from cooking_api_server.relational_database import DEFAULT_TITLE, RelationalDatabase, RecipeConversation
 from cooking_api_server.youtube_client import YouTubeError
-from cooking_api_server.youtube_util import find_latest_video_url, find_recipe
+from cooking_api_server.youtube_util import describe_missing_video, find_latest_video_url, find_recipe
 
 
 class IngredientExtractor:
@@ -15,7 +15,7 @@ class IngredientExtractor:
         title = self.relational_database.get_recipe_conversation_title(username, recipe_conversation_id)
         video_url = find_latest_video_url(messages)
         if video_url is None:
-            response_payload = self._texts("No valid YouTube URL found", SEND_LINK_FOR_INGREDIENTS_PROMPT)
+            response_payload = self._texts(*describe_missing_video(messages), SEND_LINK_FOR_INGREDIENTS_PROMPT)
         else:
             try:
                 ingredients = self.recipe_llm.extract_ingredients(video_url)

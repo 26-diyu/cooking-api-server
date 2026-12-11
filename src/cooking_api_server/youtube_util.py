@@ -31,6 +31,13 @@ def find_latest_video_url(messages: list):
                 return find_video_url(text)
     return None
 
+def describe_missing_video(messages: list) -> list:
+    """Explain why there is no video, unless the user simply has not sent a link yet."""
+    text = messages[-1]["content"]["text"] if messages and messages[-1]["mtype"] == "text" else ""
+    if re.search(r"https?://|www\.|youtu\.be|youtube\.com", text, re.IGNORECASE):
+        return ["No valid YouTube URL found"]
+    return []
+
 def find_recipe(messages: list, video_url):
     """Find the latest recipe message for the video, or for any video if there is no link."""
     image_directory = f"data/{video_url.split('v=')[-1]}/" if video_url else ""

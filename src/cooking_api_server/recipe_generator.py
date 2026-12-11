@@ -2,7 +2,7 @@ from cooking_api_server.data_model import RecipeMessage, TextMessage, TextConten
 from cooking_api_server.intent_classifier import IMPROVE_RECIPE_PROMPT, SEND_LINK_PROMPT
 from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
 from cooking_api_server.youtube_client import YouTubeError
-from cooking_api_server.youtube_util import YouTubeUtil, find_latest_video_url
+from cooking_api_server.youtube_util import YouTubeUtil, describe_missing_video, find_latest_video_url
 from cooking_api_server.recipe_language_model import RecipeLLM
 
 class RecipeGenerator:
@@ -11,8 +11,8 @@ class RecipeGenerator:
         self.youtube_util = YouTubeUtil()
         self.recipe_llm = RecipeLLM(base_path=base_path)
 
-    def _ask_for_link(self, username: str, recipe_conversation_id: int, problem: str) -> RecipeConversation:
-        messages = [TextMessage(frm="ai", content=TextContent(text=text)) for text in (problem, SEND_LINK_PROMPT)]
+    def _ask_for_link(self, username: str, recipe_conversation_id: int, *problems: str) -> RecipeConversation:
+        messages = [TextMessage(frm="ai", content=TextContent(text=text)) for text in (*problems, SEND_LINK_PROMPT)]
         self.relational_database.add_recipe_conversation(username, recipe_conversation_id, messages)
         title = self.relational_database.get_recipe_conversation_title(username, recipe_conversation_id)
         return RecipeConversation(id=recipe_conversation_id, title=title, messages=messages)
@@ -23,8 +23,8 @@ class RecipeGenerator:
         response_messages = []
         video_url = find_latest_video_url(messages)
         if video_url is None:
-            problem = "There is no recipe to improve yet." if for_improvement else "No valid YouTube URL found"
-            return self._ask_for_link(username, recipe_conversation_id, problem)
+            problems = ["There is no recipe to improve yet."] if for_improvement else describe_missing_video(messages)
+            return self._ask_for_link(username, recipe_conversation_id, *problems)
         try:
             transcript = self.youtube_util.load_transcript(self.relational_database, video_url)
         except YouTubeError as e:

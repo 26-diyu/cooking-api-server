@@ -1,4 +1,6 @@
 """Failures must be answered, and stored, as a chat message rather than an HTTP 500."""
+import pytest
+
 from cooking_api_server.data_model import TextContent, TextMessage
 from cooking_api_server.ingredient_extractor import IngredientExtractor
 from cooking_api_server.intent_classifier import SEND_LINK_FOR_INGREDIENTS_PROMPT, SEND_LINK_PROMPT
@@ -10,6 +12,9 @@ from cooking_api_server.youtube_util import YouTubeUtil
 
 URL = "https://www.youtube.com/watch?v=abcdefghij1"
 NEW_URL = "https://www.youtube.com/watch?v=abcdefghij2"
+
+
+OTHER_LINKS = ["https://www.youtube.com/@some-channel", "youtube.com/playlist?list=PL1", "https://example.com/video"]
 
 
 def assert_replied(database, conversation, text, prompt=SEND_LINK_PROMPT):
@@ -24,8 +29,19 @@ def user_message(text):
     return TextMessage(frm="user", content=TextContent(text=text)).model_dump()
 
 
+def assert_only_asked_for_link(database, conversation, prompt):
+    assert [m.content.text for m in conversation.messages] == [prompt]
+    database.add_recipe_conversation.assert_called_once_with("alice", 7, conversation.messages)
+
+
 def test_generate_without_url(database):
     conversation = RecipeGenerator(base_path="").generate_recipe("alice", 7, [user_message("samosa please")])
+    assert_only_asked_for_link(database, conversation, SEND_LINK_PROMPT)
+
+
+@pytest.mark.parametrize("link", OTHER_LINKS)
+def test_generate_with_a_link_that_is_not_a_video(database, link):
+    conversation = RecipeGenerator(base_path="").generate_recipe("alice", 7, [user_message(f"recipe of {link}")])
     assert_replied(database, conversation, "No valid YouTube URL found")
 
 
@@ -47,6 +63,12 @@ def test_improve_without_recipe(database):
 
 def test_ingredients_without_url(database):
     conversation = IngredientExtractor().extract_ingredients("alice", 7, [user_message("list the ingredients")])
+    assert_only_asked_for_link(database, conversation, SEND_LINK_FOR_INGREDIENTS_PROMPT)
+
+
+@pytest.mark.parametrize("link", OTHER_LINKS)
+def test_ingredients_with_a_link_that_is_not_a_video(database, link):
+    conversation = IngredientExtractor().extract_ingredients("alice", 7, [user_message(f"ingredients of {link}")])
     assert_replied(database, conversation, "No valid YouTube URL found", SEND_LINK_FOR_INGREDIENTS_PROMPT)
 
 
