@@ -1,15 +1,10 @@
 import requests
-from enum import Enum
 
 from cooking_api_server.data_model import RecipeContent, TextMessage, TextContent, RecipeMessage, ImprovedRecipeMessage
 from cooking_api_server.intent_classifier import LIST_INGREDIENTS_PROMPT
 from cooking_api_server.recipe_generator import RecipeGenerator
 from cooking_api_server.relational_database import RecipeConversation, RelationalDatabase
 from cooking_api_server.youtube_util import find_latest_video_url, find_recipe
-
-class ImageTypeEnum(str, Enum):
-    CLOSE_UP = "close_up"
-    FAR_OFF = "far_off"
 
 class RecipeImprover:
     def __init__(self, base_path):
@@ -29,7 +24,7 @@ class RecipeImprover:
             # Explicit handling for 400 Bad Request
             if response.status_code == 400:
                 print(f"[Error 400] Bad Request: {response.text}")
-                return ImageTypeEnum.CLOSE_UP
+                return image_classes
 
             # Raise an exception for other HTTP errors (4xx, 5xx)
             response.raise_for_status()
