@@ -7,6 +7,11 @@ from langchain_ollama import OllamaEmbeddings, ChatOllama
 from langchain_core.prompts import ChatPromptTemplate
 
 
+# The classifier sees the last two text messages. Sending one of these as a separate, final
+# message lets it recognize the user's answer, because they match its reference examples.
+SEND_LINK_PROMPT = "Send me a YouTube cooking video link to generate step by step recipe."
+LIST_INGREDIENTS_PROMPT = "Would you like to list the ingredients for the recipe?"
+
 # -------------------------------------------------------------------
 # 1. Define Intent Schema & Pydantic Model
 # -------------------------------------------------------------------

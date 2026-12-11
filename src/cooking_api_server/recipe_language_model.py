@@ -1,7 +1,6 @@
 import os
 import time
 import traceback
-import yt_dlp
 
 from cooking_api_server.data_model import Transcript, RecipeContent, RecipeStep
 from langchain_ollama import ChatOllama
@@ -9,6 +8,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
 
 from cooking_api_server.relational_database import RelationalDatabase
+from cooking_api_server.youtube_client import YouTubeError, fetch_video_info
 
 class RecipeLLM:
     def __init__(self, base_path=None):
@@ -31,11 +31,14 @@ class RecipeLLM:
             'quiet': True,
             'no_warnings': True
         }
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(video_url, download=False)
-            video_description = info.get('description', 'video')
-            print("video_description:", video_description)
-            return video_description
+        try:
+            info = fetch_video_info(video_url, ydl_opts)
+        except YouTubeError:
+            # Callers fall back to the stored transcript
+            return ""
+        video_description = info.get('description', 'video')
+        print("video_description:", video_description)
+        return video_description
 
     def extract_key_steps(self, transcript:Transcript) -> RecipeContent:
         timestamp_text_dict = {}
@@ -165,6 +168,8 @@ class RecipeLLM:
         else:
             video_id = video_url.split("v=")[-1]
             transcript = self.relational_database.get_transcript(video_id=video_id)
+            if transcript is None:
+                raise YouTubeError("Sorry, I couldn't get this video from YouTube.")
             transcript_text = ""
             for timestamp_text in transcript["timestamp_texts"]:
                 transcript_text += timestamp_text["text"] + "\n"

@@ -1,5 +1,7 @@
 from cooking_api_server.data_model import Messages, MessageItem, RecipeMessage, TextMessage, TextContent
+from cooking_api_server.intent_classifier import SEND_LINK_PROMPT
 from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
+from cooking_api_server.youtube_client import YouTubeError
 from cooking_api_server.youtube_util import YouTubeUtil
 from cooking_api_server.recipe_language_model import RecipeLLM
 
@@ -16,21 +18,26 @@ class RecipeGenerator:
                 return word
         return None
 
+    def _ask_for_link(self, username: str, recipe_conversation_id: int, problem: str) -> RecipeConversation:
+        messages = [TextMessage(frm="ai", content=TextContent(text=text)) for text in (problem, SEND_LINK_PROMPT)]
+        self.relational_database.add_recipe_conversation(username, recipe_conversation_id, messages)
+        title = self.relational_database.get_recipe_conversation_title(username, recipe_conversation_id)
+        return RecipeConversation(id=recipe_conversation_id, title=title, messages=messages)
+
     def generate_recipe(self, username:str, recipe_conversation_id:int, messages:list) -> RecipeConversation:
         video_url = None
         response_messages = []
         if messages[-1].mtype == 'text':
             video_url = self.extract_video_url(messages[-1].content.text)
         if video_url is None:
-            new_message = TextMessage(frm="ai", content=TextContent(text="No valid YouTube URL found"))
-            response_messages.append(new_message)
-            self.relational_database.add_recipe_conversation(username, response_messages)
-            recipe_conversation = RecipeConversation(id=recipe_conversation_id, messages=response_messages)
-            return recipe_conversation
+            return self._ask_for_link(username, recipe_conversation_id, "No valid YouTube URL found")
         video_id = video_url.split("v=")[-1]
         transcript = self.relational_database.get_transcript(video_id=video_id)
         if transcript is None:
-            transcript = self.youtube_util.fetch_transcript(video_url)
+            try:
+                transcript = self.youtube_util.fetch_transcript(video_url)
+            except YouTubeError as e:
+                return self._ask_for_link(username, recipe_conversation_id, str(e))
             print("transcript:", transcript)
             transcript_id = self.relational_database.insert_transcript(transcript)
             print("transcript id:", transcript_id)

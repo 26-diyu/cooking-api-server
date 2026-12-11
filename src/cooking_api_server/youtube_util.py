@@ -1,10 +1,11 @@
 import json
 import os
-import urllib
+import urllib.request
 
 from youtube_transcript_api import YouTubeTranscriptApi
 
 from cooking_api_server.data_model import Transcript, TimestampText, RecipeContent
+from cooking_api_server.youtube_client import YouTubeError, fetch_video_info
 import cv2
 import yt_dlp
 
@@ -36,48 +37,52 @@ class YouTubeUtil:
             "quiet": True,  # Suppress CLI logging output
         }
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(video_url, download=False)
+        info = fetch_video_info(video_url, ydl_opts)
 
-            # Check manual subtitles first, fallback to automatic captions
-            subtitles = info.get("subtitles") or info.get("automatic_captions")
+        # Check manual subtitles first, fallback to automatic captions
+        subtitles = info.get("subtitles") or info.get("automatic_captions")
 
-            if not subtitles or len(set(langs).intersection(subtitles.keys())) == 0:
-                available = list(subtitles.keys()) if subtitles else []
-                raise ValueError(f"Languages '{langs}' not found. Available: {available}")
+        if not subtitles or len(set(langs).intersection(subtitles.keys())) == 0:
+            available = list(subtitles.keys()) if subtitles else []
+            print(f"Languages '{langs}' not found. Available: {available}")
+            raise YouTubeError("Sorry, I couldn't find English captions for this video.")
 
-            available_langs = list(set(langs).intersection(subtitles.keys()))
-            # Find the json3 or vtt format track for parsing
-            sub_formats = subtitles[available_langs[0]]
-            track_url = None
-            for fmt in sub_formats:
-                if fmt.get("ext") == "json3":
-                    track_url = fmt.get("url")
-                    break
+        available_langs = list(set(langs).intersection(subtitles.keys()))
+        # Find the json3 or vtt format track for parsing
+        sub_formats = subtitles[available_langs[0]]
+        track_url = None
+        for fmt in sub_formats:
+            if fmt.get("ext") == "json3":
+                track_url = fmt.get("url")
+                break
 
-            # Fallback to first available URL format if json3 is absent
-            if not track_url:
-                track_url = sub_formats[0]["url"]
+        # Fallback to first available URL format if json3 is absent
+        if not track_url:
+            track_url = sub_formats[0]["url"]
 
-            # Fetch subtitle content directly via HTTP
-            req = urllib.request.Request(track_url, headers={"User-Agent": "Mozilla/5.0"})
+        # Fetch subtitle content directly via HTTP
+        req = urllib.request.Request(track_url, headers={"User-Agent": "Mozilla/5.0"})
+        try:
             with urllib.request.urlopen(req) as response:
                 data = json.loads(response.read().decode("utf-8"))
+        except (OSError, ValueError) as e:
+            print("Failed to download the captions:", e)
+            raise YouTubeError("Sorry, I couldn't get the captions of this video from YouTube.") from e
 
-            # Parse text segments from YouTube json3 format
-            transcript_data = []
-            for event in data.get("events", []):
-                start_ms = event.get("tStartMs", 0)
-                if "segs" in event:
-                    text = "".join(seg.get("utf8", "") for seg in event["segs"]).strip()
-                    if text and text != "\n":
-                        transcript_data.append({
-                            "timestamp": self.format_timestamp(start_ms),
-                            "start_ms": start_ms,
-                            "text": text
-                        })
+        # Parse text segments from YouTube json3 format
+        transcript_data = []
+        for event in data.get("events", []):
+            start_ms = event.get("tStartMs", 0)
+            if "segs" in event:
+                text = "".join(seg.get("utf8", "") for seg in event["segs"]).strip()
+                if text and text != "\n":
+                    transcript_data.append({
+                        "timestamp": self.format_timestamp(start_ms),
+                        "start_ms": start_ms,
+                        "text": text
+                    })
 
-            return transcript_data
+        return transcript_data
 
     def fetch_transcript(self, video_url) -> Transcript:
         video_id = video_url.split("v=")[-1]

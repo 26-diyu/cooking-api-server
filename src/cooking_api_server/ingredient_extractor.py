@@ -1,8 +1,8 @@
-import yt_dlp
-
-from cooking_api_server.data_model import Messages, IngredientMessage, TextContent, IngredientContent
+from cooking_api_server.data_model import Messages, IngredientMessage, TextContent, TextMessage, IngredientContent
+from cooking_api_server.intent_classifier import LIST_INGREDIENTS_PROMPT
 from cooking_api_server.recipe_language_model import RecipeLLM
 from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
+from cooking_api_server.youtube_client import YouTubeError
 
 
 class IngredientExtractor:
@@ -20,11 +20,16 @@ class IngredientExtractor:
                     if word.find("youtu.be") != -1 or word.find("youtube.com") != -1:
                         video_url = word
                         break
+            if video_url is not None:
+                break  # use the most recent link
 
-        ingredients = self.recipe_llm.extract_ingredients(video_url)
         response_payload = []
-        ingredient_message = IngredientMessage(frm="ai", content=IngredientContent(ingredients=ingredients))
-        response_payload.append(ingredient_message)
+        try:
+            ingredients = self.recipe_llm.extract_ingredients(video_url)
+            response_payload.append(IngredientMessage(frm="ai", content=IngredientContent(ingredients=ingredients)))
+        except YouTubeError as e:
+            for text in (str(e), LIST_INGREDIENTS_PROMPT):
+                response_payload.append(TextMessage(frm="ai", content=TextContent(text=text)))
         recipe_conversation_id = self.relational_database.add_recipe_conversation(username,
                                                                                   recipe_conversation_id,
                                                                                   response_payload)

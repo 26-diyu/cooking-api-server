@@ -23,6 +23,7 @@ from cooking_api_server.relational_database import RelationalDatabase, RecipeCon
 from cooking_api_server.user_session import UserSession
 from cooking_api_server.recipe_generator import RecipeGenerator
 from cooking_api_server.recipe_improver import RecipeImprover
+from cooking_api_server.youtube_client import YouTubeError, download_video
 
 app = FastAPI(title="Cooking Recipe API")
 
@@ -397,8 +398,11 @@ def extract_frame_at_timestamp(youtube_url: str, target_seconds: float, output_i
     }
 
     print(f"Downloading slice around {target_seconds}s...")
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([youtube_url])
+    try:
+        download_video(youtube_url, ydl_opts)
+    except YouTubeError:
+        print(f"Giving up on the frame at {target_seconds}s.")
+        return False
 
     # Open the downloaded clip locally in OpenCV
     cap = cv2.VideoCapture(temp_clip_path)

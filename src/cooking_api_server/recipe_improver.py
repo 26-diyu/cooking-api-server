@@ -2,6 +2,7 @@ import requests
 from enum import Enum
 
 from cooking_api_server.data_model import RecipeContent, TextMessage, TextContent, RecipeMessage, ImprovedRecipeMessage
+from cooking_api_server.intent_classifier import SEND_LINK_PROMPT
 from cooking_api_server.relational_database import RecipeConversation, RelationalDatabase
 
 class ImageTypeEnum(str, Enum):
@@ -57,7 +58,8 @@ class RecipeImprover:
         if original_recipe_message is None:
             new_message = TextMessage(frm="ai", content=TextContent(text="No generated recipe found in the past messages"))
             response_messages.append(new_message)
-            self.relational_database.add_recipe_conversation(username, response_messages)
+            response_messages.append(TextMessage(frm="ai", content=TextContent(text=SEND_LINK_PROMPT)))
+            self.relational_database.add_recipe_conversation(username, recipe_conversation_id, response_messages)
             recipe_conversation = RecipeConversation(id=recipe_conversation_id, messages=response_messages)
             return recipe_conversation
         original_recipe_content = original_recipe_message["content"]
