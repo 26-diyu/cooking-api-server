@@ -1,5 +1,5 @@
 import os
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -51,3 +51,14 @@ def user_client(engine, main_module, monkeypatch):
     monkeypatch.setattr(main_module, "relational_database", database)
     monkeypatch.setattr(RelationalDatabase, "get_instance", lambda: database)
     return TestClient(main_module.app)
+
+
+@pytest.fixture
+def database(monkeypatch):
+    # autospec also checks that methods are called with the right arguments
+    database = create_autospec(RelationalDatabase, instance=True)
+    database.get_transcript.return_value = None
+    database.get_recipe_conversation_title.return_value = "Samosa"
+    database.add_recipe_conversation.side_effect = lambda username, conversation_id, messages: conversation_id
+    monkeypatch.setattr(RelationalDatabase, "get_instance", lambda: database)
+    return database

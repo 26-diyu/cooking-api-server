@@ -19,7 +19,7 @@ from cooking_api_server.config import Settings
 from cooking_api_server.data_model import Messages, RecipeConversationList, TextMessage, TextContent
 from cooking_api_server.generic_response_generator import GenericResponseGenerator
 from cooking_api_server.ingredient_extractor import IngredientExtractor
-from cooking_api_server.intent_classifier import HybridIntentClassifier, IntentEnum
+from cooking_api_server.intent_classifier import GREETING, HybridIntentClassifier, IntentEnum
 from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
 from cooking_api_server.user_session import UserSession
 from cooking_api_server.recipe_generator import RecipeGenerator
@@ -249,7 +249,7 @@ def get_recipe_conversation(recipe_conversation_id: int, cookies: Annotated[Cook
     if recipe_conversation_id == 0:
         response_payload = []
         initial_message = TextMessage(frm="ai",
-                                      content=TextContent(text="Hi! Send me a YouTube cooking video link or click a recipe to get started."))
+                                      content=TextContent(text=GREETING))
         response_payload.append(initial_message)
         recipe_conversation_id = relational_database.insert_recipe_conversation(cookies.username, response_payload)
         recipe_conversation = RecipeConversation(username=cookies.username,
@@ -279,24 +279,17 @@ def update_recipe_conversation(recipe_conversation_id: int, request_payload: Mes
     print("added messages to the recipe conversation id:", recipe_conversation_id)
     recipe_conversation_messages = relational_database.get_recipe_conversation_messages(username=cookies.username, recipe_conversation_id=recipe_conversation_id)
     print("recipe_conversation_messages:", recipe_conversation_messages)
-    last_text_messages = ""
-    count = 0
-    start = len(recipe_conversation_messages) - 1
-    for i in range(start, -1, -1):
-        message = recipe_conversation_messages[i]
+    last_texts = []
+    for message in reversed(recipe_conversation_messages[-2:]):
         if message["mtype"] != "text":
             break
-        last_text_messages = message["content"]["text"] + " " + last_text_messages
-        count += 1
-        if count >= 2:
-            break
-
-    print("last_text_messages:", last_text_messages)
-    result = hybrid_intent_classifier.classify(last_text_messages)
+        last_texts.append(message["content"]["text"])
+    user_message, previous_message = (last_texts + ["", ""])[:2]
+    result = hybrid_intent_classifier.classify(user_message, previous_message)
     print("intent classification result:", result)
     if result.intent == IntentEnum.GENERATE_RECIPE:
         recipe_generator = RecipeGenerator(base_path=BASE_PATH)
-        recipe_conversation = recipe_generator.generate_recipe(cookies.username, recipe_conversation_id, messages)
+        recipe_conversation = recipe_generator.generate_recipe(cookies.username, recipe_conversation_id, recipe_conversation_messages)
     elif result.intent == IntentEnum.IMPROVE_RECIPE:
         recipe_improver = RecipeImprover()
         recipe_conversation = recipe_improver.improve_recipe(cookies.username, recipe_conversation_id, recipe_conversation_messages)

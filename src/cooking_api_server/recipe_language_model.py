@@ -9,12 +9,14 @@ from langchain_core.output_parsers import JsonOutputParser
 
 from cooking_api_server.relational_database import RelationalDatabase
 from cooking_api_server.youtube_client import YouTubeError, fetch_video_info
+from cooking_api_server.youtube_util import YouTubeUtil
 
 class RecipeLLM:
     def __init__(self, base_path=None):
         self.llm = ChatOllama(model="llama3.2", temperature=0, keep_alive="30m")
         self.relational_database = RelationalDatabase.get_instance()
         self.base_path = base_path
+        self.youtube_util = YouTubeUtil()
 
     def get_video_description(self, video_url) -> str:
         if video_url is None or video_url == "":
@@ -126,8 +128,10 @@ class RecipeLLM:
         if video_description and video_description != "" and len(video_description) > 100:
             text = video_description
         else:
-            video_id = video_url.split("v=")[-1]
-            transcript = self.relational_database.get_transcript(video_id=video_id)
+            try:
+                transcript = self.youtube_util.load_transcript(self.relational_database, video_url)
+            except YouTubeError:
+                return ""
             transcript_text = ""
             for timestamp_text in transcript["timestamp_texts"]:
                 transcript_text += timestamp_text["text"] + "\n"
@@ -166,10 +170,7 @@ class RecipeLLM:
         if video_description and video_description.lower().find("ingredient") != -1:
             text = video_description
         else:
-            video_id = video_url.split("v=")[-1]
-            transcript = self.relational_database.get_transcript(video_id=video_id)
-            if transcript is None:
-                raise YouTubeError("Sorry, I couldn't get this video from YouTube.")
+            transcript = self.youtube_util.load_transcript(self.relational_database, video_url)
             transcript_text = ""
             for timestamp_text in transcript["timestamp_texts"]:
                 transcript_text += timestamp_text["text"] + "\n"

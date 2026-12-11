@@ -39,7 +39,7 @@ def test_stream_accepts_a_valid_session_until_logout(user_client, session_cookie
 
 def test_session_ids_are_not_logged(user_client, session_cookies, main_module, monkeypatch, capfd):
     class Classifier:
-        def classify(self, text):
+        def classify(self, user_message, previous_message):
             return type("Result", (), {"intent": main_module.IntentEnum.UNKNOWN})()
 
     monkeypatch.setattr(main_module, "hybrid_intent_classifier", Classifier())

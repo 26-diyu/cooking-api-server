@@ -11,6 +11,8 @@ from cooking_api_server.data_model import Messages, Transcript, TextMessage, Tex
 from cooking_api_server.passwords import hash_password, verify_password
 
 
+DEFAULT_TITLE = "Recipe Conversation"
+
 class Users(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     username: str = Field(unique=True)
@@ -30,7 +32,7 @@ class VideoTranscript(SQLModel, table=True):
 
 class RecipeConversation(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
-    title: Optional[str] = Field(default="Recipe Conversation")
+    title: Optional[str] = Field(default=DEFAULT_TITLE)
     username: Optional[str] = Field(default="")
     messages: Optional[list[MessageItem]] = Field(default=None, sa_type=JSON)
 
@@ -208,7 +210,7 @@ class RelationalDatabase:
             for conversation in results:
                 print(f"{conversation.id}: {conversation.title}")
                 return conversation.title
-        return "Recipe Conversation"
+        return DEFAULT_TITLE
 
     def add_recipe_conversation(self, username:str, recipe_conversation_id:int, new_messages:list):
         messages = self.get_recipe_conversation_messages(username, recipe_conversation_id)

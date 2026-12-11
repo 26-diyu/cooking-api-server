@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 from enum import Enum
 from typing import Optional, List, Dict
@@ -6,11 +8,6 @@ from pydantic import BaseModel, Field
 from langchain_ollama import OllamaEmbeddings, ChatOllama
 from langchain_core.prompts import ChatPromptTemplate
 
-
-# The classifier sees the last two text messages. Sending one of these as a separate, final
-# message lets it recognize the user's answer, because they match its reference examples.
-SEND_LINK_PROMPT = "Send me a YouTube cooking video link to generate step by step recipe."
-LIST_INGREDIENTS_PROMPT = "Would you like to list the ingredients for the recipe?"
 
 # -------------------------------------------------------------------
 # 1. Define Intent Schema & Pydantic Model
@@ -36,6 +33,33 @@ class IntentClassification(BaseModel):
 
 
 # -------------------------------------------------------------------
+# Questions asked by the assistant
+# -------------------------------------------------------------------
+GREETING = ("Hi! Send me a YouTube cooking video link or click a recipe to get started. "
+            "I can write the step by step recipe or just list the ingredients.")
+SEND_LINK_PROMPT = "Send me a YouTube cooking video link to generate step by step recipe."
+SEND_LINK_FOR_INGREDIENTS_PROMPT = "Send me a YouTube cooking video link to list the ingredients."
+GENERATE_RECIPE_PROMPT = "Would you like to generate the step by step recipe?"
+IMPROVE_RECIPE_PROMPT = "Would you like to improve the recipe?"
+LIST_INGREDIENTS_PROMPT = "Would you like to list the ingredients for the recipe?"
+
+# What the user wants when they simply agree
+PROMPT_INTENTS = {
+    SEND_LINK_PROMPT: IntentEnum.GENERATE_RECIPE,
+    SEND_LINK_FOR_INGREDIENTS_PROMPT: IntentEnum.EXTRACT_INGREDIENTS,
+    GENERATE_RECIPE_PROMPT: IntentEnum.GENERATE_RECIPE,
+    IMPROVE_RECIPE_PROMPT: IntentEnum.IMPROVE_RECIPE,
+    LIST_INGREDIENTS_PROMPT: IntentEnum.EXTRACT_INGREDIENTS,
+}
+
+URL_PATTERN = re.compile(r"\S*(?:youtu\.be|youtube\.com)\S*")
+AGREEMENT = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "please", "absolutely", "definitely", "try", "go"}
+REFUSAL = {"no", "nope", "nah", "not"}
+FILLER = {"i", "would", "like", "love", "to", "do", "it", "that", "this", "ahead", "again", "thanks", "thank", "you",
+          "course", "of", "great", "lets", "let's", "now"}
+
+
+# -------------------------------------------------------------------
 # 2. Hybrid Intent Classifier Implementation
 # -------------------------------------------------------------------
 class HybridIntentClassifier:
@@ -54,28 +78,28 @@ class HybridIntentClassifier:
         llm = ChatOllama(model=model_name, temperature=0.0)
         self.structured_llm = llm.with_structured_output(IntentClassification)
 
-        # Reference dataset for Vector Search Layer
+        # Reference dataset for Vector Search Layer: the user's own words, without links
         self.reference_examples: Dict[IntentEnum, List[str]] = {
             IntentEnum.GENERATE_RECIPE: [
-                "Hi! Send me a YouTube cooking video link to generate step by step recipe. https://www.youtube.com/watch?v=TwrsUrYiRsA",
-                "Hi! Send me a YouTube cooking video link to generate step by step recipe. Could you please generate recipe ouf this youtube video https://www.youtube.com/watch?v=TwrsUrYiRsA ?",
-                "Hi! Send me a YouTube cooking video link to generate step by step recipe. Yes, for this youtube video https://www.youtube.com/watch?v=TwrsUrYiRsA",
-                "Hi! Send me a YouTube cooking video link to generate step by step recipe. Youtube video link https://www.youtube.com/watch?v=TwrsUrYiRsA",
-                "Hi! Send me a YouTube cooking video link to generate step by step recipe. Youtube video https://www.youtube.com/watch?v=TwrsUrYiRsA",
-                "Hi! Send me a YouTube cooking video link to generate step by step recipe. video https://www.youtube.com/watch?v=TwrsUrYiRsA",
-                "Hi! Send me a YouTube cooking video link to generate step by step recipe. video url https://www.youtube.com/watch?v=TwrsUrYiRsA"
+                "Generate the recipe",
+                "Could you please generate a recipe out of this youtube video?",
+                "Write down the step by step recipe",
+                "Give me the cooking instructions",
+                "How do I make this dish?",
+                "I want the steps",
             ],
             IntentEnum.IMPROVE_RECIPE: [
-                "Would you like to improve the recipe? Yes please",
-                "Would you like to improve the recipe? Yes, please improve the recipe",
-                "Would you like to improve the recipe? Yes, could you please improve the recipe ?",
-                "Would you like to improve the recipe? Yes, I would like to improve the recipe ",
+                "Improve the recipe",
+                "Yes, please improve the recipe",
+                "Could you make the recipe better?",
             ],
             IntentEnum.EXTRACT_INGREDIENTS: [
-                "Would you like to list the ingredients for the recipe? Yes please",
-                "Would you like to list the ingredients for the recipe? Yes, please list the ingredients",
-                "Would you like to list the ingredients for the recipe? Yes, could you please list the ingredients ?",
-                "Would you like to list the ingredients for the recipe? Yes, I would like to list the ingredients ",
+                "List the ingredients",
+                "Yes, please list the ingredients",
+                "Which ingredients are needed for this video?",
+                "Just the ingredients",
+                "Make a shopping list",
+                "What do I have to buy?",
             ]
         }
 
@@ -122,34 +146,60 @@ class HybridIntentClassifier:
 
         return None
 
-    def _classify_via_llm(self, user_query: str) -> IntentClassification:
+    def _classify_via_llm(self, user_message: str, previous_message: str) -> IntentClassification:
         """Layer 2: Fallback to LLM Structured Output"""
         prompt = ChatPromptTemplate.from_messages([
             (
                 "system",
                 "You are an expert NLP classifier for a cooking application.\n"
-                "Determine if the user request belongs to 'generate_recipe' or 'extract_ingredients'.\n\n"
+                "Determine what the user wants from their reply to the assistant.\n\n"
                 "- generate_recipe: User wants step-by-step instructions or cooking methods.\n"
                 "- improve_recipe: User wants to improve the generated recipe.\n"
                 "- extract_ingredients: User only wants the list of components, shopping list, or items needed.\n"
-                "- unknown: Use this if the query is totally unrelated to cooking or recipes."
+                "- unknown: Use this if the reply is a greeting, declines, or is unrelated to cooking or recipes."
             ),
-            ("user", "{input}")
+            ("user", "Assistant: {previous_message}\nUser: {user_message}")
         ])
 
         chain = prompt | self.structured_llm
-        result = chain.invoke({"input": user_query})
-        return result
+        return chain.invoke({"previous_message": previous_message, "user_message": user_message})
 
-    def classify(self, user_query: str) -> IntentClassification:
-        """Runs the hybrid classification pipeline."""
-        # 1. Try Layer 1 (Embeddings)
-        fast_result = self._classify_via_vector_search(user_query)
+    def classify(self, user_message: str, previous_message: str = "") -> IntentClassification:
+        """
+        Runs the hybrid classification pipeline.
+
+        The user's own words decide. The assistant's previous message only matters
+        for replies that depend on it, such as "yes" or a link without any text.
+        """
+        def result(intent, reasoning):
+            return IntentClassification(intent=intent, confidence=1.0, reasoning=reasoning)
+
+        has_link = URL_PATTERN.search(user_message) is not None
+        text = URL_PATTERN.sub(" ", user_message).strip()
+        words = set(re.findall(r"[a-z']+", text.lower()))
+        if previous_message == SEND_LINK_FOR_INGREDIENTS_PROMPT:
+            link_intent = IntentEnum.EXTRACT_INGREDIENTS
+        else:
+            link_intent = IntentEnum.GENERATE_RECIPE
+
+        # 1. Replies without a request of their own
+        if words <= AGREEMENT | REFUSAL | FILLER:
+            if has_link:
+                return result(link_intent, "Link without a request")
+            if words & AGREEMENT and not words & REFUSAL:
+                return result(PROMPT_INTENTS.get(previous_message, IntentEnum.UNKNOWN), "Agreed to the question")
+            return result(IntentEnum.UNKNOWN, "No request")
+
+        # 2. Embeddings
+        fast_result = self._classify_via_vector_search(text)
         if fast_result:
             return fast_result
 
-        # 2. Fallback to Layer 2 (Structured LLM Inference)
-        return self._classify_via_llm(user_query)
+        # 3. Structured LLM Inference
+        llm_result = self._classify_via_llm(text, previous_message)
+        if has_link and (llm_result is None or llm_result.intent == IntentEnum.UNKNOWN):
+            return result(link_intent, "Link with an unclear request")
+        return llm_result or result(IntentEnum.UNKNOWN, "No answer from the LLM")
 
 
 # -------------------------------------------------------------------
@@ -159,17 +209,15 @@ if __name__ == "__main__":
     classifier = HybridIntentClassifier()
 
     test_queries = [
-        "Hi! Send me a YouTube cooking video link to generate step by step recipe. https://www.youtube.com/watch?v=TwrsUrYiRsA",
-        "Hi! Send me a YouTube cooking video link to generate step by step recipe. Youtube video URL https://www.youtube.com/watch?v=TwrsUrYiRsA",
-        "Would you like to list the ingredients for the recipe? Yes, I would like to",
-        "Would you like to list the ingredients for the recipe? Yes",
-        "Would you like to list the ingredients for the recipe? Yes, I would",
-        "Would you like to list the ingredients for the recipe? Could you please extract the ingredients?",
+        (GREETING, "https://www.youtube.com/watch?v=TwrsUrYiRsA"),
+        (GREETING, "What ingredients do I need for https://www.youtube.com/watch?v=TwrsUrYiRsA"),
+        (LIST_INGREDIENTS_PROMPT, "Yes, I would like to"),
+        (IMPROVE_RECIPE_PROMPT, "Could you please extract the ingredients?"),
     ]
 
-    for query in test_queries:
-        print(f"\nUser Query: '{query}'")
-        result = classifier.classify(query)
+    for previous, query in test_queries:
+        print(f"\nAssistant: '{previous}'\nUser: '{query}'")
+        result = classifier.classify(query, previous)
         print(f"-> Intent:     {result.intent.value}")
         print(f"-> Confidence: {result.confidence}")
         print(f"-> Reasoning:  {result.reasoning}")

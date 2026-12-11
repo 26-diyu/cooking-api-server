@@ -2,7 +2,7 @@ import requests
 from enum import Enum
 
 from cooking_api_server.data_model import RecipeContent, TextMessage, TextContent, RecipeMessage, ImprovedRecipeMessage
-from cooking_api_server.intent_classifier import SEND_LINK_PROMPT
+from cooking_api_server.intent_classifier import LIST_INGREDIENTS_PROMPT, SEND_LINK_PROMPT
 from cooking_api_server.relational_database import RecipeConversation, RelationalDatabase
 
 class ImageTypeEnum(str, Enum):
@@ -87,7 +87,7 @@ class RecipeImprover:
         print("improved_recipe_message:", improved_recipe_message)
         response_messages.append(improved_recipe_message)
         improve_recipe_prompt_message = TextMessage(frm="ai",
-                                                    content=TextContent(text="Would you like to list the ingredients for the recipe?"))
+                                                    content=TextContent(text=LIST_INGREDIENTS_PROMPT))
         response_messages.append(improve_recipe_prompt_message)
         print("response_payload:", response_messages)
         recipe_conversation_id = self.relational_database.add_recipe_conversation(username,

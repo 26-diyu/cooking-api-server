@@ -9,6 +9,21 @@ from cooking_api_server.youtube_client import YouTubeError, fetch_video_info
 import cv2
 import yt_dlp
 
+def find_video_url(text):
+    for word in text.split():
+        if word.find("youtu.be") != -1 or word.find("youtube.com") != -1:
+            return word
+    return None
+
+def find_latest_video_url(messages: list):
+    """Find the most recent link in the stored messages of a conversation."""
+    for message in reversed(messages):
+        if message["mtype"] == "text":
+            video_url = find_video_url(message["content"]["text"])
+            if video_url is not None:
+                return video_url
+    return None
+
 class YouTubeUtil:
     def __init__(self):
         self.youtube_transcript_api = YouTubeTranscriptApi()
@@ -93,6 +108,18 @@ class YouTubeUtil:
             start_time = int((entry["start_ms"]/1000.0)*100)/100.0
             text = entry["text"]
             transcript.timestamp_texts.append(TimestampText(timestamp=start_time, text=text))
+        return transcript
+
+    def load_transcript(self, relational_database, video_url) -> dict:
+        """Return the stored transcript, fetching and storing it first if necessary."""
+        video_id = video_url.split("v=")[-1]
+        transcript = relational_database.get_transcript(video_id=video_id)
+        if transcript is None:
+            fetched = self.fetch_transcript(video_url)
+            transcript_id = relational_database.insert_transcript(fetched)
+            print("transcript id:", transcript_id)
+            transcript = fetched.model_dump()
+        print("transcript:", transcript)
         return transcript
 
     def download_key_frames(self, recipe_content: RecipeContent, video_url):
