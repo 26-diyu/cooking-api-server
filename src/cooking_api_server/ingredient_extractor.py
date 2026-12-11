@@ -1,8 +1,8 @@
 import yt_dlp
 
-from data_model import Messages, IngredientMessage, TextContent, IngredientContent
-from recipe_language_model import RecipeLLM
-from relational_database import RelationalDatabase, RecipeConversation
+from cooking_api_server.data_model import Messages, IngredientMessage, TextContent, IngredientContent
+from cooking_api_server.recipe_language_model import RecipeLLM
+from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
 
 
 class IngredientExtractor:

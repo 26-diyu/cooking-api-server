@@ -1,6 +1,6 @@
 import time
 
-from relational_database import RelationalDatabase
+from cooking_api_server.relational_database import RelationalDatabase
 
 
 class UserSession:

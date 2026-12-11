@@ -4,8 +4,8 @@ from typing import Optional
 from sqlmodel import Field, SQLModel, Session, create_engine, select, Column, JSON
 from urllib.parse import quote_plus
 
-from config import Settings
-from data_model import Messages, Transcript, TextMessage, TextContent, MessageItem, RecipeContent, RecipeStepImage
+from cooking_api_server.config import Settings
+from cooking_api_server.data_model import Messages, Transcript, TextMessage, TextContent, MessageItem, RecipeContent, RecipeStepImage
 
 
 class Users(SQLModel, table=True):

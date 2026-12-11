@@ -3,12 +3,12 @@ import time
 import traceback
 import yt_dlp
 
-from data_model import Transcript, RecipeContent, RecipeStep
+from cooking_api_server.data_model import Transcript, RecipeContent, RecipeStep
 from langchain_ollama import ChatOllama
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
 
-from relational_database import RelationalDatabase
+from cooking_api_server.relational_database import RelationalDatabase
 
 class RecipeLLM:
     def __init__(self, base_path=None):

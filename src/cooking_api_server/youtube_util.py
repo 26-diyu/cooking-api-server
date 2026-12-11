@@ -4,7 +4,7 @@ import urllib
 
 from youtube_transcript_api import YouTubeTranscriptApi
 
-from data_model import Transcript, TimestampText, RecipeContent
+from cooking_api_server.data_model import Transcript, TimestampText, RecipeContent
 import cv2
 import yt_dlp
 

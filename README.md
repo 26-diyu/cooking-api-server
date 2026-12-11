@@ -1,6 +1,25 @@
-The command to run
+Project layout
 
-uvicorn main:app --host 0.0.0.0 --port 8027 --ssl-certfile ./localhost+1.pem --ssl-keyfile ./localhost+1-key.pem
+- `src/cooking_api_server/` - application package
+- `tests/` - pytest tests (no Postgres or Ollama needed)
+- `pyproject.toml` - package metadata and dependencies
+- `requirements.txt` - pinned versions, used as install constraints
+
+Install (Python 3.11+), from the project root inside a virtual environment
+
+pip install -e ".[dev]" -c requirements.txt
+
+Run the tests
+
+pytest
+
+The command to run (from the project root, so that `.env` and the certificates are found)
+
+uvicorn cooking_api_server.main:app --host 0.0.0.0 --port 8027 --ssl-certfile ./localhost+1.pem --ssl-keyfile ./localhost+1-key.pem
+
+Other modules are run with `-m`, e.g.
+
+python -m cooking_api_server.llm_title_benchmark
 
 For Ollama response time improvement, on Windows PowerShell
 

@@ -15,14 +15,14 @@ from sse_starlette.sse import EventSourceResponse
 import yt_dlp
 import cv2
 
-from data_model import Messages, RecipeConversationList, TextMessage, TextContent
-from generic_response_generator import GenericResponseGenerator
-from ingredient_extractor import IngredientExtractor
-from intent_classifier import HybridIntentClassifier, IntentEnum
-from relational_database import RelationalDatabase, RecipeConversation
-from user_session import UserSession
-from recipe_generator import RecipeGenerator
-from recipe_improver import RecipeImprover
+from cooking_api_server.data_model import Messages, RecipeConversationList, TextMessage, TextContent
+from cooking_api_server.generic_response_generator import GenericResponseGenerator
+from cooking_api_server.ingredient_extractor import IngredientExtractor
+from cooking_api_server.intent_classifier import HybridIntentClassifier, IntentEnum
+from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
+from cooking_api_server.user_session import UserSession
+from cooking_api_server.recipe_generator import RecipeGenerator
+from cooking_api_server.recipe_improver import RecipeImprover
 
 app = FastAPI(title="Cooking Recipe API")
 

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cooking-api-server"
+version = "0.1.0"
+description = "API server that turns YouTube cooking videos into step-by-step recipes"
+readme = "README.md"
+requires-python = ">=3.11"
+# Direct dependencies only. Exact tested versions are pinned in requirements.txt,
+# which is used as a constraints file at install time (see README.md).
+dependencies = [
+    "fastapi",
+    "langchain-core",
+    "langchain-ollama",
+    "numpy",
+    "opencv-python",
+    "psycopg[binary]",
+    "pydantic>=2",
+    "pydantic-settings>=2",
+    "requests",
+    "sqlmodel",
+    "sse-starlette",
+    "uvicorn[standard]",
+    "youtube-transcript-api>=1",
+    "yt-dlp",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx",
+    "pytest>=8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cooking_api_server"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/README.md", "/requirements.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"

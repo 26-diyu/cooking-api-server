@@ -1,8 +1,8 @@
 import requests
 from enum import Enum
 
-from data_model import RecipeContent, TextMessage, TextContent, RecipeMessage, ImprovedRecipeMessage
-from relational_database import RecipeConversation, RelationalDatabase
+from cooking_api_server.data_model import RecipeContent, TextMessage, TextContent, RecipeMessage, ImprovedRecipeMessage
+from cooking_api_server.relational_database import RecipeConversation, RelationalDatabase
 
 class ImageTypeEnum(str, Enum):
     CLOSE_UP = "close_up"

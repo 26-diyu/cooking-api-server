@@ -6,8 +6,8 @@ import psycopg
 from psycopg.rows import dict_row
 import yt_dlp
 
-from recipe_language_model import RecipeLLM
-from relational_database import RelationalDatabase
+from cooking_api_server.recipe_language_model import RecipeLLM
+from cooking_api_server.relational_database import RelationalDatabase
 
 
 class LLMTitle:

@@ -1,7 +1,7 @@
-from data_model import Messages, MessageItem, RecipeMessage, TextMessage, TextContent
-from relational_database import RelationalDatabase, RecipeConversation
-from youtube_util import YouTubeUtil
-from recipe_language_model import RecipeLLM
+from cooking_api_server.data_model import Messages, MessageItem, RecipeMessage, TextMessage, TextContent
+from cooking_api_server.relational_database import RelationalDatabase, RecipeConversation
+from cooking_api_server.youtube_util import YouTubeUtil
+from cooking_api_server.recipe_language_model import RecipeLLM
 
 class RecipeGenerator:
     def __init__(self, base_path):

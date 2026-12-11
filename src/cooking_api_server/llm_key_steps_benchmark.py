@@ -5,8 +5,8 @@ from urllib.parse import quote_plus
 import psycopg
 from psycopg.rows import dict_row
 
-from recipe_language_model import RecipeLLM
-from relational_database import RelationalDatabase
+from cooking_api_server.recipe_language_model import RecipeLLM
+from cooking_api_server.relational_database import RelationalDatabase
 
 
 class LLMKeySteps:
