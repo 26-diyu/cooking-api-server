@@ -125,7 +125,7 @@ class RelationalDatabase:
             results = session.exec(statement).all()
             print("\n--- User Sessions ---")
             for us in results:
-                print(f"{us.id}: {us.username} - {us.session_id}")
+                print(f"{us.id}: {us.username}")
                 return us.created_at, us.expiry
         return None, None
 

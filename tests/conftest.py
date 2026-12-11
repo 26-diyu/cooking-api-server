@@ -1,6 +1,12 @@
 from unittest.mock import patch
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+from sqlmodel import create_engine
+
+from cooking_api_server import relational_database
+from cooking_api_server.relational_database import RelationalDatabase
 
 
 @pytest.fixture(scope="session")
@@ -20,6 +26,19 @@ def main_module():
 
 @pytest.fixture
 def client(main_module):
-    from fastapi.testclient import TestClient
+    return TestClient(main_module.app)
 
+
+@pytest.fixture
+def engine(monkeypatch):
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    monkeypatch.setattr(relational_database, "create_database_engine", lambda: engine)
+    return engine
+
+
+@pytest.fixture
+def user_client(engine, main_module, monkeypatch):
+    database = RelationalDatabase()
+    monkeypatch.setattr(main_module, "relational_database", database)
+    monkeypatch.setattr(RelationalDatabase, "get_instance", lambda: database)
     return TestClient(main_module.app)

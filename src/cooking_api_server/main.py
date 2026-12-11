@@ -79,7 +79,7 @@ def create_user(request_payload: UserCredentials) -> CreateUserResponse:
 
 @app.get("/api/session", response_model=SessionResponse)
 def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is not None
             and cookies.session_id is not None
             and cookies.session_id != ""
@@ -95,7 +95,7 @@ def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
 @app.post("/api/delete-session", response_model=SessionResponse)
 def delete_session(response: Response, cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
     user_session = UserSession()
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is None
             or cookies.session_id is None
             or cookies.session_id == ""
@@ -120,7 +120,7 @@ def delete_session(response: Response, cookies: Annotated[Cookies, Cookie()]) ->
 @app.post("/api/create-session", response_model=SessionResponse)
 def create_session(response: Response, request_payload: UserCredentials, cookies: Annotated[Cookies, Cookie()]) -> SessionResponse:
     user_session = UserSession()
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is not None
             and cookies.session_id is not None
             and cookies.session_id != ""
@@ -167,7 +167,7 @@ def create_session(response: Response, request_payload: UserCredentials, cookies
 @app.post("/api/guest-session", response_model=GuestSessionResponse)
 def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie()]) -> GuestSessionResponse:
     user_session = UserSession()
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is not None
             and cookies.session_id is not None
             and cookies.session_id != ""
@@ -210,7 +210,7 @@ def create_guest_session(response: Response, cookies: Annotated[Cookies, Cookie(
 
 @app.get("/api/guest-session", response_model=GuestSessionResponse)
 def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> GuestSessionResponse:
-    print("cookies:", cookies)
+    print("cookies.username:", cookies.username)
     if (cookies is not None
             and cookies.session_id is not None
             and cookies.session_id != ""
@@ -226,9 +226,6 @@ def get_guest_session(cookies: Annotated[Cookies, Cookie()]) -> GuestSessionResp
 @app.get("/api/recipe-conversation-list", response_model=RecipeConversationList)
 def get_recipe_conversation_list(cookies: Annotated[Cookies, Cookie()]) -> RecipeConversationList:
     user_session = UserSession()
-    print("cookies:", cookies)
-    print("cookies:", cookies)
-    print("cookies.session_id:", cookies.session_id)
     print("cookies.username:", cookies.username)
     if cookies is None or not user_session.is_valid(cookies.username, cookies.session_id):
         raise HTTPException(
@@ -242,8 +239,6 @@ def get_recipe_conversation_list(cookies: Annotated[Cookies, Cookie()]) -> Recip
 @app.get("/api/recipe-conversation/{recipe_conversation_id}", response_model=RecipeConversation)
 def get_recipe_conversation(recipe_conversation_id: int, cookies: Annotated[Cookies, Cookie()]) -> RecipeConversation:
     user_session = UserSession()
-    print("cookies:", cookies)
-    print("cookies.session_id:", cookies.session_id)
     print("cookies.username:", cookies.username)
     if cookies is None or not user_session.is_valid(cookies.username, cookies.session_id):
         raise HTTPException(
@@ -270,8 +265,6 @@ def get_recipe_conversation(recipe_conversation_id: int, cookies: Annotated[Cook
 @app.post("/api/recipe-conversation/{recipe_conversation_id}", response_model=RecipeConversation)
 def update_recipe_conversation(recipe_conversation_id: int, request_payload: Messages, cookies: Annotated[Cookies, Cookie()]) -> RecipeConversation:
     user_session = UserSession()
-    print("cookies:", cookies)
-    print("cookies.session_id:", cookies.session_id)
     print("cookies.username:", cookies.username)
     if cookies is None or not user_session.is_valid(cookies.username, cookies.session_id):
         raise HTTPException(
@@ -538,10 +531,13 @@ async def generate_single_image(
 
 @app.get("/api/generate-batch/stream-concurrent")
 async def stream_batch(recipe_conversation_id: int, message_id: str, cookies: Annotated[Cookies, Cookie()]):
-    print("cookies:", cookies)
-    print("cookies.session_id:", cookies.session_id)
     print("cookies.username:", cookies.username)
-    #TO-DO validate the session
+    if not UserSession().is_valid(cookies.username, cookies.session_id):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session cookies missing or expired"
+        )
+
     async def event_generator():
         queue: asyncio.Queue = asyncio.Queue()
 

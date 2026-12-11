@@ -1,29 +1,11 @@
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, create_engine, select
+from sqlmodel import Session, select
 
-from cooking_api_server import relational_database
 from cooking_api_server.migrate_users import migrate
 from cooking_api_server.passwords import hash_password, is_hashed, verify_password
 from cooking_api_server.relational_database import RelationalDatabase, Users
 
 ALICE = {"username": "alice", "password": "secret1"}
-
-
-@pytest.fixture
-def engine(monkeypatch):
-    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    monkeypatch.setattr(relational_database, "create_database_engine", lambda: engine)
-    return engine
-
-
-@pytest.fixture
-def user_client(engine, main_module, monkeypatch):
-    database = RelationalDatabase()
-    monkeypatch.setattr(main_module, "relational_database", database)
-    monkeypatch.setattr(RelationalDatabase, "get_instance", lambda: database)
-    return TestClient(main_module.app)
 
 
 def stored_users(engine):
