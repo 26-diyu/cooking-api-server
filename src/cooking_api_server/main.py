@@ -15,6 +15,7 @@ from sse_starlette.sse import EventSourceResponse
 import yt_dlp
 import cv2
 
+from cooking_api_server.config import Settings
 from cooking_api_server.data_model import Messages, RecipeConversationList, TextMessage, TextContent
 from cooking_api_server.generic_response_generator import GenericResponseGenerator
 from cooking_api_server.ingredient_extractor import IngredientExtractor
@@ -37,7 +38,7 @@ app.add_middleware(
 relational_database = RelationalDatabase.get_instance()
 hybrid_intent_classifier = HybridIntentClassifier()
 
-BASE_PATH = "C:/Users/Gautam Solanki/Desktop/projects/cooking-shared"
+BASE_PATH = Settings().shared_path.resolve().as_posix()
 IMAGE_DIRECTORY = Path(BASE_PATH + "/data").resolve()
 
 class Cookies(BaseModel):

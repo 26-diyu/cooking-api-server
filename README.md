@@ -11,6 +11,8 @@ pip install -e ".[dev]" -c requirements.txt
 
 Configure the database: copy `.env.example` to `.env` and fill in the values. Never commit `.env`.
 
+Set `shared_path` in `.env` to an existing folder, with forward slashes on Windows too (e.g. `C:/projects/cooking-shared`). Extracted images are stored in its `data/` subfolder. The image classifier service must be able to read the same folder.
+
 If the database was created before passwords were hashed, stop the server, back up the database and migrate it once. The first command only shows what would change
 
 python -m cooking_api_server.migrate_users

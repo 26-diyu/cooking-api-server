@@ -1,3 +1,4 @@
+import os
 from unittest.mock import patch
 
 import pytest
@@ -10,13 +11,21 @@ from cooking_api_server.relational_database import RelationalDatabase
 
 
 @pytest.fixture(scope="session")
-def main_module():
+def main_module(tmp_path_factory):
     """Import the app without a running Postgres or Ollama.
 
     Importing main connects to the database and embeds the classifier's
     reference examples, so both are stubbed for the duration of the import.
     """
+    settings = {
+        "database_host": "localhost",
+        "database_name": "test",
+        "user_name": "test",
+        "password": "test",
+        "shared_path": str(tmp_path_factory.mktemp("shared")),
+    }
     with (
+        patch.dict(os.environ, settings),
         patch("cooking_api_server.relational_database.RelationalDatabase.get_instance"),
         patch("cooking_api_server.intent_classifier.HybridIntentClassifier.__init__", return_value=None),
     ):
