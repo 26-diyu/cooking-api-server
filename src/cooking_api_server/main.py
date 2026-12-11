@@ -291,7 +291,7 @@ def update_recipe_conversation(recipe_conversation_id: int, request_payload: Mes
         recipe_generator = RecipeGenerator(base_path=BASE_PATH)
         recipe_conversation = recipe_generator.generate_recipe(cookies.username, recipe_conversation_id, recipe_conversation_messages)
     elif result.intent == IntentEnum.IMPROVE_RECIPE:
-        recipe_improver = RecipeImprover()
+        recipe_improver = RecipeImprover(base_path=BASE_PATH)
         recipe_conversation = recipe_improver.improve_recipe(cookies.username, recipe_conversation_id, recipe_conversation_messages)
     elif result.intent == IntentEnum.EXTRACT_INGREDIENTS:
         ingredient_extractor = IngredientExtractor()

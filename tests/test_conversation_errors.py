@@ -41,8 +41,8 @@ def test_generate_when_youtube_fails(database, monkeypatch):
 
 def test_improve_without_recipe(database):
     messages = [user_message("improve it")]
-    conversation = RecipeImprover().improve_recipe("alice", 7, messages)
-    assert_replied(database, conversation, "No generated recipe found")
+    conversation = RecipeImprover(base_path="").improve_recipe("alice", 7, messages)
+    assert_replied(database, conversation, "There is no recipe to improve yet.")
 
 
 def test_ingredients_without_url(database):

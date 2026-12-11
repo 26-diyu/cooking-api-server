@@ -23,13 +23,18 @@ from cooking_api_server.intent_classifier import (
     IntentEnum,
 )
 from cooking_api_server.recipe_generator import RecipeGenerator
+from cooking_api_server.recipe_improver import RecipeImprover
 from cooking_api_server.recipe_language_model import RecipeLLM
 from cooking_api_server.relational_database import DEFAULT_TITLE
 from cooking_api_server.youtube_util import YouTubeUtil
 
 URL = "https://www.youtube.com/watch?v=abcdefghij1"
 NEW_URL = "https://www.youtube.com/watch?v=abcdefghij2"
-RECIPE = RecipeMessage(frm="ai", content=RecipeContent()).model_dump()
+
+
+def recipe(video_id="abcdefghij1"):
+    step = RecipeStep(image_path=f"data/{video_id}/key-frames/frame_at_1.0s.jpg")
+    return RecipeMessage(frm="ai", content=RecipeContent(steps=[step])).model_dump()
 
 
 def text(value):
@@ -58,14 +63,14 @@ def test_start_with_ingredients_names_the_conversation_and_offers_the_recipe(dat
 
 
 def test_recipe_is_not_offered_again_when_it_exists(database, llm):
-    messages = [text(URL), RECIPE, text(LIST_INGREDIENTS_PROMPT), text("yes")]
+    messages = [text(URL), recipe(), text(LIST_INGREDIENTS_PROMPT), text("yes")]
     conversation = IngredientExtractor().extract_ingredients("alice", 7, messages)
     assert [m.mtype for m in conversation.messages] == ["ingredient"]
     assert conversation.title == "Samosa"
 
 
 def test_recipe_is_offered_for_a_new_link_after_an_older_recipe(database, llm):
-    messages = [text(URL), RECIPE, text(f"ingredients of {NEW_URL}")]
+    messages = [text(URL), recipe(), text(f"ingredients of {NEW_URL}")]
     conversation = IngredientExtractor().extract_ingredients("alice", 7, messages)
     assert llm == [NEW_URL]
     assert [m.mtype for m in conversation.messages] == ["ingredient", "text"]
@@ -83,6 +88,49 @@ def test_recipe_after_ingredients_uses_the_link_sent_earlier(database, llm, monk
     conversation = RecipeGenerator(base_path="").generate_recipe("alice", 7, messages)
     assert fetched == [URL]
     assert [m.mtype for m in conversation.messages] == ["recipe", "text"]
+
+
+@pytest.fixture
+def improve(database, llm, monkeypatch):
+    """Improve a recipe and return the reply and the videos for which a recipe was generated."""
+    generated = []
+    monkeypatch.setattr(YouTubeUtil, "load_transcript", lambda self, database, url: generated.append(url) or {})
+    monkeypatch.setattr(RecipeImprover, "classify_images", lambda self, paths: {})
+
+    def improve(*messages):
+        reply = RecipeImprover(base_path="").improve_recipe("alice", 7, list(messages)).messages
+        database.add_recipe_conversation.assert_called_once_with("alice", 7, reply)
+        return reply, generated
+
+    return improve
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [text(f"improve the recipe {URL}")],
+        [text(f"ingredients of {URL}"), text(GENERATE_RECIPE_PROMPT), text("improve the recipe")],
+        [text(NEW_URL), recipe("abcdefghij2"), text(f"improve the recipe of {URL}")],
+    ],
+)
+def test_missing_recipe_is_generated_before_improving_it(improve, messages):
+    reply, generated = improve(*messages)
+    assert generated == [URL]
+    assert [m.mtype for m in reply] == ["recipe", "text", "text"]
+    assert "generated it first" in reply[1].content.text
+    assert reply[2].content.text == IMPROVE_RECIPE_PROMPT
+
+
+@pytest.mark.parametrize("request_text", ["yes", f"improve the recipe of {URL}"])
+def test_existing_recipe_is_improved(improve, request_text):
+    reply, generated = improve(text(URL), recipe(), text(IMPROVE_RECIPE_PROMPT), text(request_text))
+    assert generated == []
+    assert [m.mtype for m in reply] == ["improved-recipe", "text"]
+
+
+def test_the_recipe_of_the_requested_video_is_improved(improve):
+    reply, _ = improve(text(URL), recipe(), text(NEW_URL), recipe("abcdefghij2"), text(f"improve {URL}"))
+    assert "abcdefghij1" in reply[0].content.steps[0]["image_path"]
 
 
 def test_video_without_cooking_steps(database, llm, monkeypatch):

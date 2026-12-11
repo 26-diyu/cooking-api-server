@@ -3,7 +3,7 @@ from cooking_api_server.intent_classifier import GENERATE_RECIPE_PROMPT, SEND_LI
 from cooking_api_server.recipe_language_model import RecipeLLM
 from cooking_api_server.relational_database import DEFAULT_TITLE, RelationalDatabase, RecipeConversation
 from cooking_api_server.youtube_client import YouTubeError
-from cooking_api_server.youtube_util import find_latest_video_url
+from cooking_api_server.youtube_util import find_latest_video_url, find_recipe
 
 
 class IngredientExtractor:
@@ -23,7 +23,7 @@ class IngredientExtractor:
                 response_payload = self._texts(str(e), SEND_LINK_FOR_INGREDIENTS_PROMPT)
             else:
                 response_payload = [IngredientMessage(frm="ai", content=IngredientContent(ingredients=ingredients))]
-                if not self._has_recipe_for_latest_link(messages):
+                if find_recipe(messages, video_url) is None:
                     response_payload += self._texts(GENERATE_RECIPE_PROMPT)
                 if title == DEFAULT_TITLE:
                     title = self.recipe_llm.generate_title(video_url) or title
@@ -33,11 +33,3 @@ class IngredientExtractor:
 
     def _texts(self, *texts) -> list:
         return [TextMessage(frm="ai", content=TextContent(text=text)) for text in texts]
-
-    def _has_recipe_for_latest_link(self, messages: list) -> bool:
-        for message in reversed(messages):
-            if message["mtype"] == "recipe":
-                return True
-            if find_latest_video_url([message]) is not None:
-                return False
-        return False

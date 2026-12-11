@@ -31,6 +31,16 @@ def find_latest_video_url(messages: list):
                 return find_video_url(text)
     return None
 
+def find_recipe(messages: list, video_url):
+    """Find the latest recipe message for the video, or for any video if there is no link."""
+    image_directory = f"data/{video_url.split('v=')[-1]}/" if video_url else ""
+    for message in reversed(messages):
+        if message["mtype"] == "recipe":
+            steps = message["content"]["steps"]
+            if steps and steps[0]["image_path"].startswith(image_directory):
+                return message
+    return None
+
 class YouTubeUtil:
     def __init__(self):
         self.youtube_transcript_api = YouTubeTranscriptApi()

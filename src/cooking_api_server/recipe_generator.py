@@ -17,11 +17,14 @@ class RecipeGenerator:
         title = self.relational_database.get_recipe_conversation_title(username, recipe_conversation_id)
         return RecipeConversation(id=recipe_conversation_id, title=title, messages=messages)
 
-    def generate_recipe(self, username:str, recipe_conversation_id:int, messages:list) -> RecipeConversation:
+    def generate_recipe(self, username:str, recipe_conversation_id:int, messages:list,
+                        for_improvement:bool=False) -> RecipeConversation:
+        """for_improvement: the user asked to improve a recipe that does not exist yet"""
         response_messages = []
         video_url = find_latest_video_url(messages)
         if video_url is None:
-            return self._ask_for_link(username, recipe_conversation_id, "No valid YouTube URL found")
+            problem = "There is no recipe to improve yet." if for_improvement else "No valid YouTube URL found"
+            return self._ask_for_link(username, recipe_conversation_id, problem)
         try:
             transcript = self.youtube_util.load_transcript(self.relational_database, video_url)
         except YouTubeError as e:
@@ -37,6 +40,9 @@ class RecipeGenerator:
         recipe_message = RecipeMessage(frm="ai", content=recipe_content)
         print("recipe_message:", recipe_message)
         response_messages.append(recipe_message)
+        if for_improvement:
+            response_messages.append(TextMessage(frm="ai", content=TextContent(
+                text="There was no recipe to improve yet, so I generated it first.")))
         improve_recipe_prompt_message = TextMessage(frm="ai",
                                                 content=TextContent(text=IMPROVE_RECIPE_PROMPT))
         response_messages.append(improve_recipe_prompt_message)
