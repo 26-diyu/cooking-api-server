@@ -21,19 +21,19 @@ class IngredientContent(SQLModel):
     ingredients: list[str] = Field(default=[])
 
 class RecipeMessage(SQLModel):
-    mid: str = Field(default=str(uuid.uuid4()))
+    mid: str = Field(default_factory=lambda: str(uuid.uuid4()))
     frm: str = Field(default="")
     mtype: Literal["recipe"] = "recipe"
     content: RecipeContent = Field(default=None)
 
 class ImprovedRecipeMessage(SQLModel):
-    mid: str = Field(default=str(uuid.uuid4()))
+    mid: str = Field(default_factory=lambda: str(uuid.uuid4()))
     frm: str = Field(default="")
     mtype: Literal["improved-recipe"] = "improved-recipe"
     content: RecipeContent = Field(default=None)
 
 class IngredientMessage(SQLModel):
-    mid: str = Field(default=str(uuid.uuid4()))
+    mid: str = Field(default_factory=lambda: str(uuid.uuid4()))
     frm: str = Field(default="")
     mtype: Literal["ingredient"] = "ingredient"
     content: IngredientContent = Field(default=None)
@@ -42,7 +42,7 @@ class TextContent(SQLModel):
     text: str = Field(default="")
 
 class TextMessage(SQLModel):
-    mid: str = Field(default=str(uuid.uuid4()))
+    mid: str = Field(default_factory=lambda: str(uuid.uuid4()))
     frm: str = Field(default="")
     mtype: Literal["text"] = "text"
     content: TextContent = Field(default=None)
